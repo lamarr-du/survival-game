@@ -3,6 +3,8 @@ extends Node3D
 ## 严格适配 gl_compatibility，仅使用轻量天空、方向暖光与普通深度雾效，不开启任何高开销后处理。
 
 const Config = preload("res://scripts/core/game_config.gd")
+const GatherableNodeScript = preload("res://scripts/world/gatherable_node.gd")
+const DayAnimalScript = preload("res://scripts/entities/day_animal.gd")
 
 const GROUND_SHADER_CODE: String = """
 shader_type spatial;
@@ -41,15 +43,22 @@ void fragment() {
 
 var _ground_body: StaticBody3D
 var _trees_root: Node3D
+var _rocks_root: Node3D
+var _animals_root: Node3D
 var _world_environment: WorldEnvironment
 var _sun_light: DirectionalLight3D
 var _spawned_tree_count: int = 0
+var _spawned_rock_count: int = 0
+var _occupied_positions: Array[Vector2] = []
 
 
 func _ready() -> void:
+	_occupied_positions.clear()
 	_build_daytime_atmosphere()
 	_build_ground()
 	_build_greybox_trees()
+	_build_gatherable_rocks()
+	_build_day_animals()
 
 
 func _build_daytime_atmosphere() -> void:
@@ -175,17 +184,13 @@ func _build_greybox_trees() -> void:
 		if candidate.y < -2.0 and candidate.y > -16.0 and absf(candidate.x) < 3.2:
 			continue
 
-		var too_close: bool = false
-		for existing: Vector2 in placed_positions:
-			if existing.distance_to(candidate) < Config.WORLD_TREE_MIN_SPACING:
-				too_close = true
-				break
-		if too_close:
+		if _is_too_close_to_list(candidate, placed_positions, Config.WORLD_TREE_MIN_SPACING):
 			continue
 
 		placed_positions.append(candidate)
+		_occupied_positions.append(candidate)
 		var foliage_mat: StandardMaterial3D = foliage_mats[placed_positions.size() % foliage_mats.size()]
-		var tree_node: StaticBody3D = _create_greybox_tree(
+		var tree_node: GatherableNodeScript = _create_gatherable_tree(
 			placed_positions.size(),
 			Vector3(candidate.x, 0.0, candidate.y),
 			rng,
@@ -197,21 +202,20 @@ func _build_greybox_trees() -> void:
 	_spawned_tree_count = placed_positions.size()
 
 
-func _create_greybox_tree(
+func _create_gatherable_tree(
 	index: int,
 	pos: Vector3,
 	rng: RandomNumberGenerator,
 	trunk_mat: StandardMaterial3D,
 	foliage_mat: StandardMaterial3D
-) -> StaticBody3D:
-	var tree := StaticBody3D.new()
+) -> GatherableNodeScript:
+	var tree: GatherableNodeScript = GatherableNodeScript.new()
 	tree.name = "GreyboxTree_%02d" % index
 	tree.position = pos
 	tree.rotation.y = rng.randf_range(0.0, TAU)
-	tree.collision_layer = 0
-	tree.collision_mask = 0
-	tree.set_collision_layer_value(Config.LAYER_WORLD, true)
+	tree.configure_from_type("tree")
 
+	var visual_root: Node3D = tree.get_visual_root()
 	var trunk_height: float = rng.randf_range(2.6, 3.8)
 	var trunk_bottom_r: float = rng.randf_range(0.22, 0.32)
 	var trunk_top_r: float = trunk_bottom_r * 0.72
@@ -226,12 +230,13 @@ func _create_greybox_tree(
 	trunk_mesh_inst.mesh = trunk_mesh
 	trunk_mesh_inst.material_override = trunk_mat
 	trunk_mesh_inst.position = Vector3(0.0, trunk_height * 0.5, 0.0)
-	tree.add_child(trunk_mesh_inst)
+	visual_root.add_child(trunk_mesh_inst)
+	tree.register_visual_mesh(trunk_mesh_inst)
 
 	var trunk_col := CollisionShape3D.new()
 	trunk_col.name = "TrunkCollision"
 	var cyl_shape := CylinderShape3D.new()
-	cyl_shape.radius = trunk_bottom_r
+	cyl_shape.radius = maxf(trunk_bottom_r, 0.34)
 	cyl_shape.height = trunk_height
 	trunk_col.shape = cyl_shape
 	trunk_col.position = Vector3(0.0, trunk_height * 0.5, 0.0)
@@ -250,7 +255,8 @@ func _create_greybox_tree(
 	lower_crown.mesh = lower_mesh
 	lower_crown.material_override = foliage_mat
 	lower_crown.position = Vector3(0.0, trunk_height + lower_crown_h * 0.25, 0.0)
-	tree.add_child(lower_crown)
+	visual_root.add_child(lower_crown)
+	tree.register_visual_mesh(lower_crown)
 
 	var upper_crown_h: float = lower_crown_h * 0.8
 	var upper_crown_r: float = lower_crown_r * 0.72
@@ -264,9 +270,215 @@ func _create_greybox_tree(
 	upper_crown.mesh = upper_mesh
 	upper_crown.material_override = foliage_mat
 	upper_crown.position = Vector3(0.0, trunk_height + lower_crown_h * 0.72, 0.0)
-	tree.add_child(upper_crown)
+	visual_root.add_child(upper_crown)
+	tree.register_visual_mesh(upper_crown)
 
 	return tree
+
+
+func _build_gatherable_rocks() -> void:
+	_rocks_root = Node3D.new()
+	_rocks_root.name = "GatherableRocks"
+	add_child(_rocks_root)
+
+	var rock_mats: Array[StandardMaterial3D] = []
+	var rock_colors: Array[Color] = [
+		Color(0.47, 0.48, 0.50),
+		Color(0.40, 0.42, 0.44),
+		Color(0.55, 0.54, 0.52),
+	]
+	for col: Color in rock_colors:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = col
+		mat.roughness = 0.94
+		rock_mats.append(mat)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Config.WORLD_LAYOUT_SEED + 101
+
+	# 优先在门前左右视野内放置 2 处碎石堆，出屋即可直观发现并试砍
+	var seed_candidates: Array[Vector2] = [
+		Vector2(-4.4, -7.8),
+		Vector2(4.6, -9.2),
+	]
+
+	var placed_count: int = 0
+	for preset: Vector2 in seed_candidates:
+		if placed_count >= Config.WORLD_ROCK_COUNT:
+			break
+		if _is_too_close_to_list(preset, _occupied_positions, 2.8):
+			continue
+		placed_count += 1
+		_occupied_positions.append(preset)
+		var rock_node: GatherableNodeScript = _create_gatherable_rock(
+			placed_count,
+			Vector3(preset.x, 0.0, preset.y),
+			rng,
+			rock_mats
+		)
+		_rocks_root.add_child(rock_node)
+
+	var attempts: int = 0
+	var max_attempts: int = 400
+	while placed_count < Config.WORLD_ROCK_COUNT and attempts < max_attempts:
+		attempts += 1
+		var angle: float = rng.randf_range(0.0, TAU)
+		var dist: float = rng.randf_range(Config.WORLD_ROCK_MIN_DIST, Config.WORLD_ROCK_MAX_DIST)
+		var candidate := Vector2(cos(angle) * dist, sin(angle) * dist)
+
+		# 避开门前紧贴道路中心线
+		if candidate.y < -4.5 and candidate.y > -10.0 and absf(candidate.x) < 2.2:
+			continue
+		if _is_too_close_to_list(candidate, _occupied_positions, Config.WORLD_ROCK_MIN_SPACING):
+			continue
+
+		placed_count += 1
+		_occupied_positions.append(candidate)
+		var rock_node: GatherableNodeScript = _create_gatherable_rock(
+			placed_count,
+			Vector3(candidate.x, 0.0, candidate.y),
+			rng,
+			rock_mats
+		)
+		_rocks_root.add_child(rock_node)
+
+	_spawned_rock_count = placed_count
+
+
+func _create_gatherable_rock(
+	index: int,
+	pos: Vector3,
+	rng: RandomNumberGenerator,
+	rock_mats: Array[StandardMaterial3D]
+) -> GatherableNodeScript:
+	var rock: GatherableNodeScript = GatherableNodeScript.new()
+	rock.name = "RockPile_%02d" % index
+	rock.position = pos
+	rock.rotation.y = rng.randf_range(0.0, TAU)
+	rock.configure_from_type("rock")
+
+	var visual_root: Node3D = rock.get_visual_root()
+	var scale_factor: float = rng.randf_range(0.92, 1.16)
+
+	# 主碎石块（低面数棱角感灰盒石块）
+	var main_inst := MeshInstance3D.new()
+	main_inst.name = "MainBoulder"
+	var main_mesh := SphereMesh.new()
+	main_mesh.radius = 0.56 * scale_factor
+	main_mesh.height = 0.82 * scale_factor
+	main_mesh.radial_segments = 6
+	main_mesh.rings = 3
+	main_inst.mesh = main_mesh
+	main_inst.material_override = rock_mats[index % rock_mats.size()]
+	main_inst.position = Vector3(0.0, 0.34 * scale_factor, 0.0)
+	main_inst.rotation = Vector3(0.14, rng.randf_range(0.0, TAU), -0.10)
+	visual_root.add_child(main_inst)
+	rock.register_visual_mesh(main_inst)
+
+	# 周围 3 块大小错落的小碎石，组成易辨识的“碎石堆”轮廓
+	var sub_offsets: Array[Vector3] = [
+		Vector3(0.46, 0.20, 0.22),
+		Vector3(-0.42, 0.18, 0.28),
+		Vector3(0.10, 0.17, -0.45),
+	]
+	for sub_idx: int in range(sub_offsets.size()):
+		var sub_inst := MeshInstance3D.new()
+		sub_inst.name = "SubStone_%d" % sub_idx
+		var sub_mesh := BoxMesh.new()
+		var s: float = rng.randf_range(0.28, 0.42) * scale_factor
+		sub_mesh.size = Vector3(s * 1.15, s * 0.78, s)
+		sub_inst.mesh = sub_mesh
+		sub_inst.material_override = rock_mats[(index + sub_idx + 1) % rock_mats.size()]
+		sub_inst.position = sub_offsets[sub_idx] * scale_factor
+		sub_inst.rotation = Vector3(
+			rng.randf_range(-0.25, 0.25),
+			rng.randf_range(0.0, TAU),
+			rng.randf_range(-0.25, 0.25)
+		)
+		visual_root.add_child(sub_inst)
+		rock.register_visual_mesh(sub_inst)
+
+	# 宽松圆柱碰撞体，既阻挡通行又让第一人称俯视开采轻松命中
+	var rock_col := CollisionShape3D.new()
+	rock_col.name = "RockCollision"
+	var cyl := CylinderShape3D.new()
+	cyl.radius = 0.74 * scale_factor
+	cyl.height = 0.86 * scale_factor
+	rock_col.shape = cyl
+	rock_col.position = Vector3(0.0, 0.43 * scale_factor, 0.0)
+	rock.add_child(rock_col)
+
+	return rock
+
+
+func _build_day_animals() -> void:
+	_animals_root = Node3D.new()
+	_animals_root.name = "DayAnimals"
+	add_child(_animals_root)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Config.WORLD_LAYOUT_SEED + 202
+
+	var animal_positions: Array[Vector2] = []
+	# 优先在门前稍远处各布 1 只小白兔与 1 只小鸡，方便开局出门即可观察对比
+	var rabbit_presets: Array[Vector2] = [Vector2(-2.6, -11.5)]
+	var chicken_presets: Array[Vector2] = [Vector2(3.1, -12.4)]
+
+	_spawn_animal_group(1, Config.WORLD_RABBIT_COUNT, "WhiteRabbit", rabbit_presets, animal_positions, rng)
+	_spawn_animal_group(2, Config.WORLD_CHICKEN_COUNT, "Chicken", chicken_presets, animal_positions, rng)
+
+
+func _spawn_animal_group(
+	level: int,
+	target_count: int,
+	prefix: String,
+	presets: Array[Vector2],
+	animal_positions: Array[Vector2],
+	rng: RandomNumberGenerator
+) -> void:
+	var spawned: int = 0
+
+	for preset: Vector2 in presets:
+		if spawned >= target_count:
+			break
+		if not _is_too_close_to_list(preset, _occupied_positions, 1.8):
+			spawned += 1
+			animal_positions.append(preset)
+			var animal: DayAnimalScript = _create_day_animal(level, "%s_%02d" % [prefix, spawned], preset, rng.randi())
+			_animals_root.add_child(animal)
+
+	var attempts: int = 0
+	var max_attempts: int = 300
+	while spawned < target_count and attempts < max_attempts:
+		attempts += 1
+		var angle: float = rng.randf_range(0.0, TAU)
+		var dist: float = rng.randf_range(Config.ANIMAL_SPAWN_MIN_DIST, Config.ANIMAL_SPAWN_MAX_DIST)
+		var candidate := Vector2(cos(angle) * dist, sin(angle) * dist)
+
+		if _is_too_close_to_list(candidate, _occupied_positions, 2.2):
+			continue
+		if _is_too_close_to_list(candidate, animal_positions, 3.2):
+			continue
+
+		spawned += 1
+		animal_positions.append(candidate)
+		var animal: DayAnimalScript = _create_day_animal(level, "%s_%02d" % [prefix, spawned], candidate, rng.randi())
+		_animals_root.add_child(animal)
+
+
+func _create_day_animal(level: int, node_name: String, pos_xz: Vector2, seed_val: int) -> DayAnimalScript:
+	var animal: DayAnimalScript = DayAnimalScript.new()
+	animal.name = node_name
+	animal.position = Vector3(pos_xz.x, 0.05, pos_xz.y)
+	animal.configure(level, seed_val)
+	return animal
+
+
+func _is_too_close_to_list(candidate: Vector2, points: Array[Vector2], min_dist: float) -> bool:
+	for existing: Vector2 in points:
+		if existing.distance_to(candidate) < min_dist:
+			return true
+	return false
 
 
 func get_tree_count() -> int:
@@ -275,6 +487,28 @@ func get_tree_count() -> int:
 
 func get_trees_root() -> Node3D:
 	return _trees_root
+
+
+func get_rock_count() -> int:
+	return _spawned_rock_count
+
+
+func get_rocks_root() -> Node3D:
+	return _rocks_root
+
+
+func get_animals_root() -> Node3D:
+	return _animals_root
+
+
+func get_day_animals() -> Array[DayAnimalScript]:
+	var result: Array[DayAnimalScript] = []
+	if _animals_root == null:
+		return result
+	for child: Node in _animals_root.get_children():
+		if child is DayAnimalScript and not (child as DayAnimalScript).is_dead():
+			result.append(child as DayAnimalScript)
+	return result
 
 
 func get_ground_body() -> StaticBody3D:
