@@ -1,0 +1,46 @@
+# 默认自动检测文本文件并统一使用 LF，避免 Linux 云端与 Windows 本地产生脏 Diff
+* text=auto eol=lf
+
+# Godot 4 纯文本工程、场景、脚本与着色器强制 LF
+*.godot       text eol=lf
+*.gd          text eol=lf
+*.tscn        text eol=lf
+*.tres        text eol=lf
+*.gdshader    text eol=lf
+*.gdshaderinc text eol=lf
+*.import      text eol=lf
+*.cfg         text eol=lf
+*.uid         text eol=lf
+
+# 文档、配置与自动化脚本
+*.md          text eol=lf
+*.json        text eol=lf
+*.yml         text eol=lf
+*.yaml        text eol=lf
+*.toml        text eol=lf
+*.sh          text eol=lf
+.gitignore    text eol=lf
+.gitattributes text eol=lf
+
+# Windows 批处理脚本保留 CRLF（若后续补充本地启动脚本）
+*.bat         text eol=crlf
+*.cmd         text eol=crlf
+*.ps1         text eol=crlf
+
+# 常见 3D、贴图、音频与字体二进制资产：禁止行尾转换与文本 Diff
+*.glb         binary
+*.fbx         binary
+*.blend       binary
+*.png         binary
+*.jpg         binary
+*.jpeg        binary
+*.webp        binary
+*.svg         text eol=lf
+*.wav         binary
+*.ogg         binary
+*.mp3         binary
+*.ttf         binary
+*.otf         binary
+*.woff2       binary
+*.ico         binary
+*.pck         binary

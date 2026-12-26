@@ -1,0 +1,57 @@
+# =========================
+# Godot 4+ 引擎缓存与临时文件
+# =========================
+# 注意：*.import 和 *.uid 文件需要保留在 Git 中以同步跨平台资源引用，切勿忽略
+.godot/
+.nomedia
+
+# 翻译自动生成文件（若后续加多语言）
+*.translation
+
+# 导出配置（若包含签名密钥或本地绝对路径建议忽略；如需团队共享可注释掉下一行）
+export_presets.cfg
+
+# 导出产物目录与可执行文件
+builds/
+dist/
+export/
+*.pck
+*.exe
+*.x86_64
+*.wasm
+
+# 防止云端 Agent 把下载的 Godot 无头版二进制直接放进仓库根目录误提交
+Godot_v*/
+Godot_v*.zip
+Godot_v*.linux*
+godot_headless
+godot.linux*
+
+# Mono / C#（备用，防止误生成）
+.mono/
+data_*/
+mono_crash.*.json
+
+# =========================
+# 编辑器与 IDE
+# =========================
+.vscode/
+.vs/
+.idea/
+*.code-workspace
+*.swp
+*.swo
+*~
+
+# =========================
+# 操作系统与通用临时文件
+# =========================
+.DS_Store
+Thumbs.db
+Desktop.ini
+ehthumbs.db
+*.tmp
+*.bak
+*.log
+.env
+.env.local
