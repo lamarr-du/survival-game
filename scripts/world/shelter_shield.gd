@@ -44,6 +44,9 @@ var barrier_body: StaticBody3D
 var barrier_shape: CollisionShape3D
 var visual_mesh: MeshInstance3D
 
+var _safe_zone_sphere: SphereShape3D
+var _barrier_sphere: SphereShape3D
+var _visual_sphere_mesh: SphereMesh
 var _is_player_inside: bool = false
 var _initial_synced: bool = false
 
@@ -52,6 +55,13 @@ func _ready() -> void:
 	_build_safe_zone_area()
 	_build_shield_barrier()
 	_build_visual_dome()
+	if not EventBus.shelter_upgraded.is_connected(_on_shelter_upgraded):
+		EventBus.shelter_upgraded.connect(_on_shelter_upgraded)
+
+
+func _exit_tree() -> void:
+	if EventBus.shelter_upgraded.is_connected(_on_shelter_upgraded):
+		EventBus.shelter_upgraded.disconnect(_on_shelter_upgraded)
 
 
 func _build_safe_zone_area() -> void:
@@ -66,9 +76,9 @@ func _build_safe_zone_area() -> void:
 
 	var col := CollisionShape3D.new()
 	col.name = "SafeZoneCollision"
-	var sphere := SphereShape3D.new()
-	sphere.radius = shield_radius
-	col.shape = sphere
+	_safe_zone_sphere = SphereShape3D.new()
+	_safe_zone_sphere.radius = shield_radius
+	col.shape = _safe_zone_sphere
 	safe_zone_area.add_child(col)
 
 	safe_zone_area.body_entered.connect(_on_safe_zone_body_entered)
@@ -87,9 +97,9 @@ func _build_shield_barrier() -> void:
 
 	barrier_shape = CollisionShape3D.new()
 	barrier_shape.name = "ShieldBarrierCollision"
-	var sphere := SphereShape3D.new()
-	sphere.radius = shield_radius
-	barrier_shape.shape = sphere
+	_barrier_sphere = SphereShape3D.new()
+	_barrier_sphere.radius = shield_radius
+	barrier_shape.shape = _barrier_sphere
 	barrier_body.add_child(barrier_shape)
 
 	add_child(barrier_body)
@@ -100,12 +110,12 @@ func _build_visual_dome() -> void:
 	visual_mesh.name = "ShieldDomeVisual"
 	visual_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-	var sphere_mesh := SphereMesh.new()
-	sphere_mesh.radius = shield_radius
-	sphere_mesh.height = shield_radius * 2.0
-	sphere_mesh.radial_segments = 36
-	sphere_mesh.rings = 20
-	visual_mesh.mesh = sphere_mesh
+	_visual_sphere_mesh = SphereMesh.new()
+	_visual_sphere_mesh.radius = shield_radius
+	_visual_sphere_mesh.height = shield_radius * 2.0
+	_visual_sphere_mesh.radial_segments = 36
+	_visual_sphere_mesh.rings = 20
+	visual_mesh.mesh = _visual_sphere_mesh
 
 	var shader := Shader.new()
 	shader.code = SHIELD_SHADER_CODE
@@ -114,6 +124,26 @@ func _build_visual_dome() -> void:
 	visual_mesh.material_override = mat
 
 	add_child(visual_mesh)
+
+
+func _on_shelter_upgraded(_new_level: int, shelter_data: Dictionary) -> void:
+	var target_radius: float = float(shelter_data.get("shield_radius", Config.SHIELD_RADIUS))
+	set_shield_radius(target_radius)
+
+
+func set_shield_radius(new_radius: float) -> void:
+	shield_radius = maxf(2.0, new_radius)
+	if _safe_zone_sphere != null:
+		_safe_zone_sphere.radius = shield_radius
+	if _barrier_sphere != null:
+		_barrier_sphere.radius = shield_radius
+	if _visual_sphere_mesh != null:
+		_visual_sphere_mesh.radius = shield_radius
+		_visual_sphere_mesh.height = shield_radius * 2.0
+
+
+func get_shield_radius() -> float:
+	return shield_radius
 
 
 func _on_safe_zone_body_entered(body: Node3D) -> void:

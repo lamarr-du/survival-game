@@ -44,11 +44,13 @@ void fragment() {
 var _ground_body: StaticBody3D
 var _trees_root: Node3D
 var _rocks_root: Node3D
+var _iron_ores_root: Node3D
 var _animals_root: Node3D
 var _world_environment: WorldEnvironment
 var _sun_light: DirectionalLight3D
 var _spawned_tree_count: int = 0
 var _spawned_rock_count: int = 0
+var _spawned_iron_ore_count: int = 0
 var _occupied_positions: Array[Vector2] = []
 
 
@@ -58,6 +60,7 @@ func _ready() -> void:
 	_build_ground()
 	_build_greybox_trees()
 	_build_gatherable_rocks()
+	_build_gatherable_iron_ores()
 	_build_day_animals()
 
 
@@ -411,6 +414,144 @@ func _create_gatherable_rock(
 	return rock
 
 
+func _build_gatherable_iron_ores() -> void:
+	_iron_ores_root = Node3D.new()
+	_iron_ores_root.name = "GatherableIronOres"
+	add_child(_iron_ores_root)
+
+	var ore_base_mat := StandardMaterial3D.new()
+	ore_base_mat.albedo_color = Color(0.24, 0.27, 0.31)
+	ore_base_mat.metallic = 0.62
+	ore_base_mat.roughness = 0.56
+
+	var ore_vein_mat := StandardMaterial3D.new()
+	ore_vein_mat.albedo_color = Color(0.40, 0.44, 0.50)
+	ore_vein_mat.metallic = 0.80
+	ore_vein_mat.roughness = 0.36
+
+	var ore_rust_mat := StandardMaterial3D.new()
+	ore_rust_mat.albedo_color = Color(0.46, 0.28, 0.19)
+	ore_rust_mat.metallic = 0.38
+	ore_rust_mat.roughness = 0.78
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Config.WORLD_LAYOUT_SEED + 151
+
+	# 在外圈门前左前方预放 1 处易辨识的铁矿脉，方便玩家探索外圈时发现
+	var seed_candidates: Array[Vector2] = [
+		Vector2(-6.8, -15.2),
+	]
+
+	var placed_count: int = 0
+	for preset: Vector2 in seed_candidates:
+		if placed_count >= Config.WORLD_IRON_ORE_COUNT:
+			break
+		if _is_too_close_to_list(preset, _occupied_positions, 3.0):
+			continue
+		placed_count += 1
+		_occupied_positions.append(preset)
+		var ore_node: GatherableNodeScript = _create_gatherable_iron_ore(
+			placed_count,
+			Vector3(preset.x, 0.0, preset.y),
+			rng,
+			ore_base_mat,
+			ore_vein_mat,
+			ore_rust_mat
+		)
+		_iron_ores_root.add_child(ore_node)
+
+	var attempts: int = 0
+	var max_attempts: int = 400
+	while placed_count < Config.WORLD_IRON_ORE_COUNT and attempts < max_attempts:
+		attempts += 1
+		var angle: float = rng.randf_range(0.0, TAU)
+		var dist: float = rng.randf_range(Config.WORLD_IRON_MIN_DIST, Config.WORLD_IRON_MAX_DIST)
+		var candidate := Vector2(cos(angle) * dist, sin(angle) * dist)
+
+		if _is_too_close_to_list(candidate, _occupied_positions, Config.WORLD_IRON_MIN_SPACING):
+			continue
+
+		placed_count += 1
+		_occupied_positions.append(candidate)
+		var ore_node: GatherableNodeScript = _create_gatherable_iron_ore(
+			placed_count,
+			Vector3(candidate.x, 0.0, candidate.y),
+			rng,
+			ore_base_mat,
+			ore_vein_mat,
+			ore_rust_mat
+		)
+		_iron_ores_root.add_child(ore_node)
+
+	_spawned_iron_ore_count = placed_count
+
+
+func _create_gatherable_iron_ore(
+	index: int,
+	pos: Vector3,
+	rng: RandomNumberGenerator,
+	ore_base_mat: StandardMaterial3D,
+	ore_vein_mat: StandardMaterial3D,
+	ore_rust_mat: StandardMaterial3D
+) -> GatherableNodeScript:
+	var ore: GatherableNodeScript = GatherableNodeScript.new()
+	ore.name = "IronOre_%02d" % index
+	ore.position = pos
+	ore.rotation.y = rng.randf_range(0.0, TAU)
+	ore.configure_from_type("iron_ore")
+
+	var visual_root: Node3D = ore.get_visual_root()
+	var scale_factor: float = rng.randf_range(0.95, 1.18)
+
+	# 深灰金属色多面体主矿块
+	var core_inst := MeshInstance3D.new()
+	core_inst.name = "IronCore"
+	var core_mesh := SphereMesh.new()
+	core_mesh.radius = 0.60 * scale_factor
+	core_mesh.height = 0.94 * scale_factor
+	core_mesh.radial_segments = 5
+	core_mesh.rings = 2
+	core_inst.mesh = core_mesh
+	core_inst.material_override = ore_base_mat
+	core_inst.position = Vector3(0.0, 0.42 * scale_factor, 0.0)
+	core_inst.rotation = Vector3(0.18, rng.randf_range(0.0, TAU), -0.14)
+	visual_root.add_child(core_inst)
+	ore.register_visual_mesh(core_inst)
+
+	# 斜插金属矿晶棱块 + 少量铁锈色矿斑，与浅灰碎石堆一眼可辨
+	var crystal_offsets: Array[Vector3] = [
+		Vector3(0.36, 0.42, 0.16),
+		Vector3(-0.34, 0.36, 0.24),
+		Vector3(0.05, 0.56, -0.32),
+	]
+	for c_idx: int in range(crystal_offsets.size()):
+		var vein_inst := MeshInstance3D.new()
+		vein_inst.name = "IronVein_%d" % c_idx
+		var vein_mesh := BoxMesh.new()
+		vein_mesh.size = Vector3(0.28, 0.52, 0.24) * scale_factor
+		vein_inst.mesh = vein_mesh
+		vein_inst.material_override = ore_vein_mat if (c_idx % 2 == 0) else ore_rust_mat
+		vein_inst.position = crystal_offsets[c_idx] * scale_factor
+		vein_inst.rotation = Vector3(
+			rng.randf_range(-0.55, 0.55),
+			rng.randf_range(0.0, TAU),
+			rng.randf_range(-0.55, 0.55)
+		)
+		visual_root.add_child(vein_inst)
+		ore.register_visual_mesh(vein_inst)
+
+	var ore_col := CollisionShape3D.new()
+	ore_col.name = "IronOreCollision"
+	var cyl := CylinderShape3D.new()
+	cyl.radius = 0.78 * scale_factor
+	cyl.height = 0.98 * scale_factor
+	ore_col.shape = cyl
+	ore_col.position = Vector3(0.0, 0.49 * scale_factor, 0.0)
+	ore.add_child(ore_col)
+
+	return ore
+
+
 func _build_day_animals() -> void:
 	_animals_root = Node3D.new()
 	_animals_root.name = "DayAnimals"
@@ -495,6 +636,14 @@ func get_rock_count() -> int:
 
 func get_rocks_root() -> Node3D:
 	return _rocks_root
+
+
+func get_iron_ore_count() -> int:
+	return _spawned_iron_ore_count
+
+
+func get_iron_ores_root() -> Node3D:
+	return _iron_ores_root
 
 
 func get_animals_root() -> Node3D:

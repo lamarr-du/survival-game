@@ -391,7 +391,7 @@ func _steer_within_bounds(dir: Vector3) -> Vector3:
 func _enforce_clearing_bounds() -> void:
 	var flat_pos := Vector2(global_position.x, global_position.z)
 	var dist: float = flat_pos.length()
-	var hard_min: float = Config.SHIELD_RADIUS + 1.0
+	var hard_min: float = Config.ANIMAL_MIN_DIST_FROM_CENTER - 0.5
 	if dist < hard_min:
 		var outward_2d: Vector2 = flat_pos.normalized() if dist > 0.001 else Vector2(0.0, -1.0)
 		global_position.x = outward_2d.x * hard_min

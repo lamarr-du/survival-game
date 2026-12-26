@@ -18,7 +18,16 @@ signal toast_requested(message: String, tone: String)
 ## 采集节点耗尽或白天生物被击败时触发，由 SurvivalStats 接收并入包。
 signal items_gained(drops: Dictionary, source_name: String)
 
+# --- Slice 3：庇护所升级热替换、装备切换、功能台交互与模态面板 ---
+## 庇护所完成热替换升级后触发，传递新等级与状态字典（名称/尺寸/防御/耐久/保护罩半径）。
+signal shelter_upgraded(new_level: int, shelter_data: Dictionary)
+## 玩家当前手持装备切换时触发。
+signal equipped_item_changed(item_id: String)
+## 玩家与室内功能台（upgrade / workbench / campfire / storage）交互时触发。
+signal station_interacted(station_type: String)
+## HUD 交互模态面板打开或关闭时触发，用于暂停/恢复第一人称视角控制。
+signal ui_modal_toggled(is_open: bool)
+
 # --- 后续切片信号预留位（按 AGENTS.md 路线按需启用） ---
-# Slice 3：庇护所升级热替换、工作台制作与火堆烤肉
 # Slice 4：昼夜阶段与天数推进、Day 4 保护罩消散、庇护所破防/未破防与屋内修补
 # Slice 5：区域聊天频道推送、存活人数变更、Day 7 通关与无尽模式切换
