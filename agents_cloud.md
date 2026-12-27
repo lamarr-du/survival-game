@@ -19,10 +19,13 @@ echo "Godot logs: $logs"
 "$GODOT" --headless --path . --quit 2>&1 | tee "$logs/load.log"
 "$GODOT" --headless --path . --script res://tests/smoke_test.gd 2>&1 | tee "$logs/smoke.log"
 "$GODOT" --headless --path . --fixed-fps 60 --script res://tests/night_watch_test.gd 2>&1 | tee "$logs/night.log"
+"$GODOT" --headless --path . --script res://tests/continuity_test.gd 2>&1 | tee "$logs/continuity.log"
+"$GODOT" --headless --path . --script res://tests/experience_test.gd 2>&1 | tee "$logs/experience.log"
+"$GODOT" --headless --path . --script res://tests/supplies_test.gd 2>&1 | tee "$logs/supplies.log"
 awk '/SCRIPT ERROR|Parse Error|Failed to load resource|^ERROR:/ {
   print FILENAME ":" FNR ": " $0
   failed = 1
-} END {exit failed}' "$logs"/{load,smoke,night}.log
+} END {exit failed}' "$logs"/{load,smoke,night,continuity,experience,supplies}.log
 ```
 
 提交前另按工作流中的纯文本检查步骤，用 Python 3 检查 Git 索引里的文件类型、UTF-8 解码和控制字符。工作流更新后以实际配置为准。
