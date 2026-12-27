@@ -1,22 +1,24 @@
 extends CanvasLayer
-## 极简 HUD 与轻量交互面板构建器（Slice 1–5）
-## 纯代码动态构建准星及交互提示、左上角昼夜/无尽时钟与庇护所耐久进度条、左侧 9527 号区域频道缩略窗与 Tab 历史面板、
+## HUD 与轻量交互面板构建器
+## 纯代码动态构建准星及交互提示、左上角昼夜/无尽时钟与庇护所耐久进度条、右上角 9527 号区域频道缩略窗与 Tab 历史面板、
 ## 顶部兽潮波次条与 Lv3 Boss 血条、左下角生理状态条、底部快捷栏与资源条、修补进度条、交互模态面板及通关/失败结算弹窗。
 
+const P = preload("res://scripts/assets/palette_config.gd")
+const Mark = preload("res://scripts/ui/field_mark.gd")
 const Config = preload("res://scripts/core/game_config.gd")
 
 const SAFE_ZONE_IN_TEXT: String = "安全区：保护罩内"
 const SAFE_ZONE_OUT_TEXT: String = "野外区域：已离开保护罩"
 const INDOOR_SAFE_IN_TEXT: String = "安全区：庇护所室内"
 const INDOOR_SAFE_OUT_TEXT: String = "野外区域：暴露在室外"
-const SAFE_ZONE_IN_COLOR: Color = Color(0.36, 0.94, 0.50)
-const SAFE_ZONE_OUT_COLOR: Color = Color(1.0, 0.64, 0.24)
+const SAFE_ZONE_IN_COLOR: Color = P.MINT
+const SAFE_ZONE_OUT_COLOR: Color = P.GOLD
 
-const CROSSHAIR_DEFAULT_COLOR: Color = Color(0.98, 0.99, 1.0, 0.95)
-const CROSSHAIR_HOVER_COLOR: Color = Color(1.0, 0.90, 0.45, 0.98)
+const CROSSHAIR_DEFAULT_COLOR: Color = P.TEXT
+const CROSSHAIR_HOVER_COLOR: Color = P.GOLD
 
-const MAX_ACTIVE_TOASTS: int = 4
-const MAX_CHAT_PREVIEW_LINES: int = 5
+const MAX_ACTIVE_TOASTS: int = 2
+const MAX_CHAT_PREVIEW_LINES: int = 3
 
 var _crafting_system: Node
 var _day_night_cycle: Node
@@ -37,7 +39,9 @@ var _shelter_stats_label: Label
 var _shelter_hp_bar: ProgressBar
 var _shield_label: Label
 var _safe_zone_label: Label
-var _controls_label: Label
+var _chat_timeout: Timer
+var _chat_log: RichTextLabel
+var _clock_mark: Mark
 
 var _beast_tide_panel: PanelContainer
 var _beast_tide_label: Label
@@ -57,6 +61,7 @@ var _hunger_value_label: Label
 var _thirst_bar: ProgressBar
 var _thirst_value_label: Label
 
+var _tool_mark: Mark
 var _tool_slot_label: Label
 var _water_slot_label: Label
 var _bread_slot_label: Label
@@ -198,7 +203,6 @@ func _build_hud() -> void:
 	_build_repair_progress_bar(_root_control)
 	_build_top_left_panel(_root_control)
 	_build_top_center_tide_and_boss(_root_control)
-	_build_top_right_controls_hint(_root_control)
 	_build_area_chat_preview(_root_control)
 	_build_bottom_left_survival_panel(_root_control)
 	_build_bottom_center_hotbar_and_resources(_root_control)
@@ -234,7 +238,7 @@ func _build_crosshair(parent: Control) -> void:
 
 	var outline := ColorRect.new()
 	outline.name = "CrosshairOutline"
-	outline.color = Color(0.0, 0.0, 0.0, 0.55)
+	outline.color = P.SHADOW
 	outline.size = Vector2(8.0, 8.0)
 	outline.position = Vector2(-4.0, -4.0)
 	outline.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -247,6 +251,13 @@ func _build_crosshair(parent: Control) -> void:
 	_crosshair_dot.position = Vector2(-2.0, -2.0)
 	_crosshair_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_crosshair_container.add_child(_crosshair_dot)
+	var reticle := Mark.icon("reticle", P.TEXT, 24)
+	reticle.position = Vector2(-12, -12)
+	_crosshair_container.add_child(reticle)
+	_crosshair_dot.rotation = PI * 0.25
+	_crosshair_dot.position = Vector2(0, -2.8)
+	outline.rotation = PI * 0.25
+	outline.position = Vector2(0, -5.6)
 
 
 func _build_hover_prompt(parent: Control) -> void:
@@ -263,11 +274,11 @@ func _build_hover_prompt(parent: Control) -> void:
 	_hover_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_hover_panel.grow_vertical = Control.GROW_DIRECTION_END
 	_hover_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hover_panel.add_theme_stylebox_override("panel", _create_compact_panel_style(Color(0.06, 0.09, 0.12, 0.78)))
+	_hover_panel.add_theme_stylebox_override("panel", _create_compact_panel_style(P.PANEL))
 	_hover_panel.visible = false
 	parent.add_child(_hover_panel)
 
-	_hover_label = _create_status_label("HoverTargetLabel", "", Color(0.98, 0.96, 0.86), 15)
+	_hover_label = _create_status_label("HoverTargetLabel", "", P.TEXT, 15)
 	_hover_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hover_panel.add_child(_hover_label)
 
@@ -286,7 +297,7 @@ func _build_repair_progress_bar(parent: Control) -> void:
 	_repair_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_repair_panel.grow_vertical = Control.GROW_DIRECTION_END
 	_repair_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_repair_panel.add_theme_stylebox_override("panel", _create_compact_panel_style(Color(0.07, 0.12, 0.14, 0.86)))
+	_repair_panel.add_theme_stylebox_override("panel", _create_compact_panel_style(P.PANEL))
 	_repair_panel.visible = false
 	parent.add_child(_repair_panel)
 
@@ -295,7 +306,7 @@ func _build_repair_progress_bar(parent: Control) -> void:
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_repair_panel.add_child(vbox)
 
-	_repair_label = _create_status_label("RepairProgressLabel", "正在修补庇护所...", Color(0.56, 0.94, 0.76), 13)
+	_repair_label = _create_status_label("RepairProgressLabel", "正在修补庇护所...", P.MINT, 13)
 	_repair_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(_repair_label)
 
@@ -309,12 +320,12 @@ func _build_repair_progress_bar(parent: Control) -> void:
 	_repair_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var bg_style := StyleBoxFlat.new()
-	bg_style.bg_color = Color(0.14, 0.18, 0.22, 0.95)
+	bg_style.bg_color = P.BAR
 	bg_style.set_corner_radius_all(3)
 	_repair_bar.add_theme_stylebox_override("background", bg_style)
 
 	var fill_style := StyleBoxFlat.new()
-	fill_style.bg_color = Color(0.36, 0.88, 0.64)
+	fill_style.bg_color = P.HEAL
 	fill_style.set_corner_radius_all(3)
 	_repair_bar.add_theme_stylebox_override("fill", fill_style)
 	vbox.add_child(_repair_bar)
@@ -343,15 +354,21 @@ func _build_top_left_panel(parent: Control) -> void:
 	_day_label = _create_status_label(
 		"DayLabel",
 		"第 %d 天 · %s (06:00)" % [Config.INITIAL_DAY, Config.INITIAL_DAY_PHASE_TEXT],
-		Color(0.96, 0.97, 0.98),
+		P.GOLD,
 		17
 	)
-	vbox.add_child(_day_label)
+	var clock_bar := HBoxContainer.new()
+	clock_bar.add_theme_constant_override("separation", 8)
+	_clock_mark = Mark.icon("day", P.GOLD, 26)
+	clock_bar.add_child(_clock_mark)
+	_day_label.add_theme_font_size_override("font_size", 19)
+	clock_bar.add_child(_day_label)
+	vbox.add_child(clock_bar)
 
 	_shelter_label = _create_status_label(
 		"ShelterLabel",
 		"庇护所：Lv0 %s" % lv0_name,
-		Color(0.90, 0.93, 0.96),
+		P.TEXT,
 		15
 	)
 	vbox.add_child(_shelter_label)
@@ -359,7 +376,7 @@ func _build_top_left_panel(parent: Control) -> void:
 	_shelter_stats_label = _create_status_label(
 		"ShelterStatsLabel",
 		"耐久：%d/%d  |  防御：%d" % [lv0_hp, lv0_hp, lv0_def],
-		Color(0.76, 0.86, 0.94),
+		P.MUTE,
 		14
 	)
 	vbox.add_child(_shelter_stats_label)
@@ -370,16 +387,16 @@ func _build_top_left_panel(parent: Control) -> void:
 	_shelter_hp_bar.max_value = float(lv0_hp)
 	_shelter_hp_bar.value = float(lv0_hp)
 	_shelter_hp_bar.show_percentage = false
-	_shelter_hp_bar.custom_minimum_size = Vector2(214.0, 9.0)
+	_shelter_hp_bar.custom_minimum_size = Vector2(196.0, 6.0)
 	_shelter_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var sh_bg := StyleBoxFlat.new()
-	sh_bg.bg_color = Color(0.15, 0.18, 0.22, 0.94)
+	sh_bg.bg_color = P.BAR
 	sh_bg.set_corner_radius_all(3)
 	_shelter_hp_bar.add_theme_stylebox_override("background", sh_bg)
 
 	var sh_fill := StyleBoxFlat.new()
-	sh_fill.bg_color = Color(0.36, 0.80, 0.62)
+	sh_fill.bg_color = P.HEAL
 	sh_fill.set_corner_radius_all(3)
 	_shelter_hp_bar.add_theme_stylebox_override("fill", sh_fill)
 	vbox.add_child(_shelter_hp_bar)
@@ -387,7 +404,7 @@ func _build_top_left_panel(parent: Control) -> void:
 	_shield_label = _create_status_label(
 		"ShieldLabel",
 		"新手保护罩：剩余 %d 天" % Config.SHIELD_DURATION_DAYS,
-		Color(0.62, 0.87, 1.0),
+		P.SKY,
 		15
 	)
 	vbox.add_child(_shield_label)
@@ -423,13 +440,13 @@ func _build_top_center_tide_and_boss(parent: Control) -> void:
 	_beast_tide_panel.name = "BeastTideBannerPanel"
 	_beast_tide_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_beast_tide_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var tide_style := _create_compact_panel_style(Color(0.20, 0.06, 0.07, 0.86))
-	tide_style.border_color = Color(0.96, 0.42, 0.34, 0.72)
+	var tide_style := _create_compact_panel_style(P.RISK)
+	tide_style.border_color = P.ALERT
 	_beast_tide_panel.add_theme_stylebox_override("panel", tide_style)
 	_beast_tide_panel.visible = false
 	stack.add_child(_beast_tide_panel)
 
-	_beast_tide_label = _create_status_label("BeastTideBannerLabel", "", Color(1.0, 0.84, 0.66), 15)
+	_beast_tide_label = _create_status_label("BeastTideBannerLabel", "", P.GOLD, 15)
 	_beast_tide_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_beast_tide_panel.add_child(_beast_tide_label)
 
@@ -438,8 +455,8 @@ func _build_top_center_tide_and_boss(parent: Control) -> void:
 	_boss_hp_panel.name = "BossHpPanel"
 	_boss_hp_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_boss_hp_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var boss_style := _create_compact_panel_style(Color(0.14, 0.05, 0.06, 0.88))
-	boss_style.border_color = Color(0.92, 0.24, 0.22, 0.80)
+	var boss_style := _create_compact_panel_style(P.RISK)
+	boss_style.border_color = P.ALERT
 	_boss_hp_panel.add_theme_stylebox_override("panel", boss_style)
 	_boss_hp_panel.visible = false
 	stack.add_child(_boss_hp_panel)
@@ -454,11 +471,11 @@ func _build_top_center_tide_and_boss(parent: Control) -> void:
 	boss_hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	boss_vbox.add_child(boss_hdr)
 
-	_boss_name_label = _create_status_label("BossNameLabel", "Lv3 狂暴野狗头领", Color(1.0, 0.48, 0.44), 14)
+	_boss_name_label = _create_status_label("BossNameLabel", "Lv3 狂暴野狗头领", P.ALERT, 14)
 	_boss_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	boss_hdr.add_child(_boss_name_label)
 
-	_boss_hp_value_label = _create_status_label("BossHpValueLabel", "140/140", Color(0.98, 0.90, 0.88), 13)
+	_boss_hp_value_label = _create_status_label("BossHpValueLabel", "140/140", P.TEXT, 13)
 	boss_hdr.add_child(_boss_hp_value_label)
 
 	_boss_hp_bar = ProgressBar.new()
@@ -471,60 +488,35 @@ func _build_top_center_tide_and_boss(parent: Control) -> void:
 	_boss_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var b_bg := StyleBoxFlat.new()
-	b_bg.bg_color = Color(0.18, 0.12, 0.14, 0.95)
+	b_bg.bg_color = P.BAR
 	b_bg.set_corner_radius_all(3)
 	_boss_hp_bar.add_theme_stylebox_override("background", b_bg)
 
 	var b_fill := StyleBoxFlat.new()
-	b_fill.bg_color = Color(0.86, 0.18, 0.18)
+	b_fill.bg_color = P.HEALTH
 	b_fill.set_corner_radius_all(3)
 	_boss_hp_bar.add_theme_stylebox_override("fill", b_fill)
 	boss_vbox.add_child(_boss_hp_bar)
 
 
-func _build_top_right_controls_hint(parent: Control) -> void:
-	var panel := PanelContainer.new()
-	panel.name = "ControlsHintPanel"
-	panel.anchor_left = 1.0
-	panel.anchor_top = 0.0
-	panel.anchor_right = 1.0
-	panel.anchor_bottom = 0.0
-	panel.offset_left = -18.0
-	panel.offset_top = 18.0
-	panel.offset_right = -18.0
-	panel.offset_bottom = 18.0
-	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	panel.grow_vertical = Control.GROW_DIRECTION_END
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_theme_stylebox_override("panel", _create_panel_style())
-	parent.add_child(panel)
-
-	_controls_label = _create_status_label(
-		"ControlsHintLabel",
-		"WASD 移动 | Space 跳跃 | 左键 采集/攻击 | E 交互/开关门 | 按住 E 屋内修补 | Q/滚轮 切装备 | Tab 聊天频道 | Esc 解锁\n1 喝水 | 2 吃面包 | 3 吃烤肉 | T 下一时段 | F10 第7天黄昏 | F11 第4天黄昏 | F7 发物资 | F8 扣状态 | F9 回满",
-		Color(0.86, 0.90, 0.93),
-		12
-	)
-	_controls_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	panel.add_child(_controls_label)
-
-
 func _build_area_chat_preview(parent: Control) -> void:
 	_chat_preview_panel = PanelContainer.new()
 	_chat_preview_panel.name = "AreaChatPreviewPanel"
-	_chat_preview_panel.anchor_left = 0.0
-	_chat_preview_panel.anchor_right = 0.0
-	_chat_preview_panel.anchor_top = 0.39
-	_chat_preview_panel.anchor_bottom = 0.39
-	_chat_preview_panel.offset_left = 18.0
-	_chat_preview_panel.offset_right = 348.0
-	_chat_preview_panel.offset_top = 0.0
-	_chat_preview_panel.offset_bottom = 0.0
-	_chat_preview_panel.grow_horizontal = Control.GROW_DIRECTION_END
+	_chat_preview_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_chat_preview_panel.offset_left = -350
+	_chat_preview_panel.offset_right = -20
+	_chat_preview_panel.offset_top = 20
+	_chat_preview_panel.offset_bottom = 20
+	_chat_preview_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_chat_preview_panel.grow_vertical = Control.GROW_DIRECTION_END
+	_chat_timeout = Timer.new()
+	_chat_timeout.one_shot = true
+	_chat_timeout.wait_time = 12.0
+	add_child(_chat_timeout)
+	_chat_timeout.timeout.connect(_fold_chat)
 	_chat_preview_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var chat_style := _create_compact_panel_style(Color(0.06, 0.09, 0.12, 0.62))
-	chat_style.border_color = Color(0.60, 0.76, 0.88, 0.24)
+	var chat_style := _create_compact_panel_style(P.PANEL)
+	chat_style.border_color = P.LINE
 	_chat_preview_panel.add_theme_stylebox_override("panel", chat_style)
 	parent.add_child(_chat_preview_panel)
 
@@ -542,13 +534,14 @@ func _build_area_chat_preview(parent: Control) -> void:
 	_survivor_count_label = _create_status_label(
 		"SurvivorCountLabel",
 		"%s区 存活：%d / %d" % [Config.REGION_CODE, Config.REGION_TOTAL_SURVIVORS, Config.REGION_TOTAL_SURVIVORS],
-		Color(0.68, 0.88, 1.0),
+		P.SKY,
 		13
 	)
 	_survivor_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(Mark.icon("radio", P.MINT))
 	header.add_child(_survivor_count_label)
 
-	header.add_child(_create_status_label("ChatExpandHint", "[Tab 展开]", Color(0.72, 0.78, 0.84), 12))
+	header.add_child(_create_status_label("ChatExpandHint", "Tab  频道 / 按键", P.DIM, 12))
 
 	var sep := HSeparator.new()
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -584,17 +577,17 @@ func _build_bottom_left_survival_panel(parent: Control) -> void:
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(vbox)
 
-	var hp_row: Dictionary = _create_stat_bar_row("生命", Color(0.86, 0.28, 0.28), Config.MAX_HEALTH)
+	var hp_row: Dictionary = _create_stat_bar_row("生命", P.HEALTH, Config.MAX_HEALTH)
 	_health_bar = hp_row["bar"] as ProgressBar
 	_health_value_label = hp_row["value"] as Label
 	vbox.add_child(hp_row["row"] as Control)
 
-	var hunger_row: Dictionary = _create_stat_bar_row("饥饿", Color(0.90, 0.62, 0.22), Config.MAX_HUNGER)
+	var hunger_row: Dictionary = _create_stat_bar_row("饥饿", P.GOLD, Config.MAX_HUNGER)
 	_hunger_bar = hunger_row["bar"] as ProgressBar
 	_hunger_value_label = hunger_row["value"] as Label
 	vbox.add_child(hunger_row["row"] as Control)
 
-	var thirst_row: Dictionary = _create_stat_bar_row("口渴", Color(0.26, 0.68, 0.94), Config.MAX_THIRST)
+	var thirst_row: Dictionary = _create_stat_bar_row("口渴", P.SKY, Config.MAX_THIRST)
 	_thirst_bar = thirst_row["bar"] as ProgressBar
 	_thirst_value_label = thirst_row["value"] as Label
 	vbox.add_child(thirst_row["row"] as Control)
@@ -605,8 +598,9 @@ func _create_stat_bar_row(title: String, fill_color: Color, max_val: float) -> D
 	hbox.add_theme_constant_override("separation", 8)
 	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	var title_lbl := _create_status_label(title + "Title", title, Color(0.92, 0.94, 0.96), 14)
-	title_lbl.custom_minimum_size = Vector2(36.0, 0.0)
+	var title_lbl := _create_status_label(title + "Title", title, P.TEXT, 14)
+	title_lbl.custom_minimum_size = Vector2(30.0, 0.0)
+	hbox.add_child(Mark.icon(title, fill_color))
 	hbox.add_child(title_lbl)
 
 	var bar := ProgressBar.new()
@@ -615,12 +609,12 @@ func _create_stat_bar_row(title: String, fill_color: Color, max_val: float) -> D
 	bar.max_value = max_val
 	bar.value = max_val
 	bar.show_percentage = false
-	bar.custom_minimum_size = Vector2(138.0, 14.0)
+	bar.custom_minimum_size = Vector2(112.0, 8.0)
 	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var bg_style := StyleBoxFlat.new()
-	bg_style.bg_color = Color(0.16, 0.19, 0.22, 0.92)
+	bg_style.bg_color = P.BAR
 	bg_style.set_corner_radius_all(3)
 	bar.add_theme_stylebox_override("background", bg_style)
 
@@ -630,7 +624,7 @@ func _create_stat_bar_row(title: String, fill_color: Color, max_val: float) -> D
 	bar.add_theme_stylebox_override("fill", fill_style)
 	hbox.add_child(bar)
 
-	var val_lbl := _create_status_label(title + "Value", "%d/%d" % [int(max_val), int(max_val)], Color(0.94, 0.96, 0.98), 13)
+	var val_lbl := _create_status_label(title + "Value", "%d/%d" % [int(max_val), int(max_val)], P.TEXT, 13)
 	val_lbl.custom_minimum_size = Vector2(58.0, 0.0)
 	val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hbox.add_child(val_lbl)
@@ -660,7 +654,7 @@ func _build_bottom_center_hotbar_and_resources(parent: Control) -> void:
 	quickbar_panel.name = "QuickConsumablesPanel"
 	quickbar_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	quickbar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	quickbar_panel.add_theme_stylebox_override("panel", _create_compact_panel_style(Color(0.08, 0.11, 0.14, 0.74)))
+	quickbar_panel.add_theme_stylebox_override("panel", _create_compact_panel_style(P.PANEL))
 	container.add_child(quickbar_panel)
 
 	var quick_hbox := HBoxContainer.new()
@@ -669,22 +663,24 @@ func _build_bottom_center_hotbar_and_resources(parent: Control) -> void:
 	quickbar_panel.add_child(quick_hbox)
 
 	var default_tool_name: String = String(Config.get_tool_config(Config.DEFAULT_EQUIPPED_TOOL).get("name", "生锈手斧"))
-	_tool_slot_label = _create_status_label("ToolSlotLabel", "[手持] %s [Q/滚轮]" % default_tool_name, Color(0.98, 0.86, 0.58), 14)
+	_tool_slot_label = _create_status_label("ToolSlotLabel", "[手持] %s [Q/滚轮]" % default_tool_name, P.GOLD, 14)
+	_tool_mark = Mark.icon("iron_axe", P.GOLD, 24)
+	quick_hbox.add_child(_tool_mark)
 	quick_hbox.add_child(_tool_slot_label)
 
-	quick_hbox.add_child(_create_status_label("Sep1", "|", Color(0.55, 0.62, 0.68, 0.6), 14))
+	quick_hbox.add_child(_create_status_label("Sep1", "|", P.LINE, 14))
 
-	_water_slot_label = _create_status_label("WaterSlotLabel", "[1] 矿泉水 x3", Color(0.54, 0.86, 1.0), 14)
+	_water_slot_label = _create_status_label("WaterSlotLabel", "[1] 矿泉水 x3", P.SKY, 14)
 	quick_hbox.add_child(_water_slot_label)
 
-	quick_hbox.add_child(_create_status_label("Sep2", "|", Color(0.55, 0.62, 0.68, 0.6), 14))
+	quick_hbox.add_child(_create_status_label("Sep2", "|", P.LINE, 14))
 
-	_bread_slot_label = _create_status_label("BreadSlotLabel", "[2] 面包 x3", Color(0.98, 0.78, 0.44), 14)
+	_bread_slot_label = _create_status_label("BreadSlotLabel", "[2] 面包 x3", P.GOLD, 14)
 	quick_hbox.add_child(_bread_slot_label)
 
-	quick_hbox.add_child(_create_status_label("Sep3", "|", Color(0.55, 0.62, 0.68, 0.6), 14))
+	quick_hbox.add_child(_create_status_label("Sep3", "|", P.LINE, 14))
 
-	_cooked_meat_slot_label = _create_status_label("CookedMeatSlotLabel", "[3] 烤肉 x0", Color(0.58, 0.62, 0.66), 14)
+	_cooked_meat_slot_label = _create_status_label("CookedMeatSlotLabel", "[3] 烤肉 x0", P.DIM, 14)
 	quick_hbox.add_child(_cooked_meat_slot_label)
 
 	# 资源统计条（木材、石块、铁矿石、兔肉、鸡肉、毛皮、羽毛、兽牙、头领兽牙）
@@ -692,13 +688,13 @@ func _build_bottom_center_hotbar_and_resources(parent: Control) -> void:
 	res_panel.name = "ResourceBarPanel"
 	res_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	res_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	res_panel.add_theme_stylebox_override("panel", _create_compact_panel_style(Color(0.07, 0.10, 0.13, 0.72)))
+	res_panel.add_theme_stylebox_override("panel", _create_compact_panel_style(P.PANEL))
 	container.add_child(res_panel)
 
 	_resource_summary_label = _create_status_label(
 		"ResourceSummaryLabel",
 		"木材 0  |  石块 0  |  铁矿石 0  |  兔肉 0  |  鸡肉 0  |  毛皮 0  |  羽毛 0  |  兽牙 0  |  头领兽牙 0",
-		Color(0.88, 0.92, 0.94),
+		P.MUTE,
 		14
 	)
 	_resource_summary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -731,7 +727,7 @@ func _build_modal_overlay(parent: Control) -> void:
 	_modal_backdrop = ColorRect.new()
 	_modal_backdrop.name = "StationModalBackdrop"
 	_modal_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_modal_backdrop.color = Color(0.03, 0.05, 0.08, 0.56)
+	_modal_backdrop.color = P.VEIL
 	_modal_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	_modal_backdrop.visible = false
 	parent.add_child(_modal_backdrop)
@@ -744,7 +740,7 @@ func _build_modal_overlay(parent: Control) -> void:
 
 	var modal_panel := PanelContainer.new()
 	modal_panel.name = "StationModalPanel"
-	modal_panel.custom_minimum_size = Vector2(600.0, 0.0)
+	modal_panel.custom_minimum_size = Vector2(660.0, 0.0)
 	modal_panel.add_theme_stylebox_override("panel", _create_modal_panel_style())
 	center.add_child(modal_panel)
 
@@ -762,13 +758,13 @@ func _build_modal_overlay(parent: Control) -> void:
 	title_col.add_theme_constant_override("separation", 2)
 	header.add_child(title_col)
 
-	_modal_title_label = _create_status_label("ModalTitleLabel", "交互面板", Color(0.98, 0.96, 0.88), 20)
+	_modal_title_label = _create_status_label("ModalTitleLabel", "交互面板", P.TEXT, 20)
 	title_col.add_child(_modal_title_label)
 
-	_modal_subtitle_label = _create_status_label("ModalSubtitleLabel", "", Color(0.72, 0.82, 0.90), 13)
+	_modal_subtitle_label = _create_status_label("ModalSubtitleLabel", "", P.MUTE, 13)
 	title_col.add_child(_modal_subtitle_label)
 
-	var close_btn := _create_action_button("关闭 (Esc)", Color(0.32, 0.36, 0.42), true)
+	var close_btn := _create_action_button("关闭 (Esc)", P.SECONDARY, true)
 	close_btn.custom_minimum_size = Vector2(104.0, 34.0)
 	close_btn.pressed.connect(close_modal)
 	header.add_child(close_btn)
@@ -781,6 +777,17 @@ func _build_modal_overlay(parent: Control) -> void:
 	_modal_content_box.add_theme_constant_override("separation", 10)
 	outer_vbox.add_child(_modal_content_box)
 
+	# 频道消息到达时排版，一直复用同一个文本控件，避免打开面板时创建大量控件。
+	_chat_log = RichTextLabel.new()
+	_chat_log.name = "ChatHistoryScroll"
+	_chat_log.custom_minimum_size = Vector2(610, 360)
+	_chat_log.add_theme_font_size_override("normal_font_size", 14)
+	_chat_log.add_theme_constant_override("line_separation", 5)
+	_chat_log.add_theme_constant_override("paragraph_separation", 6)
+	_chat_log.scroll_following = true
+	_chat_log.hide()
+	outer_vbox.add_child(_chat_log)
+
 
 # ==============================================================================
 # Slice 5：主线 7 天通关结算弹窗（支持无缝进入无尽模式或重新开始）
@@ -789,7 +796,7 @@ func _build_victory_overlay(parent: Control) -> void:
 	_victory_backdrop = ColorRect.new()
 	_victory_backdrop.name = "VictoryBackdrop"
 	_victory_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_victory_backdrop.color = Color(0.03, 0.05, 0.08, 0.78)
+	_victory_backdrop.color = P.VEIL
 	_victory_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	_victory_backdrop.visible = false
 	parent.add_child(_victory_backdrop)
@@ -810,17 +817,18 @@ func _build_victory_overlay(parent: Control) -> void:
 	vbox.add_theme_constant_override("separation", 14)
 	panel.add_child(vbox)
 
-	var title_lbl := _create_status_label("VictoryTitle", "熬过七日兽潮 · 幸存通关", Color(1.0, 0.88, 0.44), 24)
+	vbox.add_child(Mark.icon("horizon", P.GOLD, 58))
+	var title_lbl := _create_status_label("VictoryTitle", "熬过七日兽潮 · 幸存通关", P.GOLD, 24)
 	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title_lbl)
 
-	var subtitle_lbl := _create_status_label("VictorySubtitle", "第 8 天清晨的微光穿透迷雾，首轮七日生存大考已经结束。", Color(0.74, 0.90, 0.98), 14)
+	var subtitle_lbl := _create_status_label("VictorySubtitle", "第 8 天清晨的微光穿透迷雾，首轮七日生存大考已经结束。", P.SKY, 14)
 	subtitle_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(subtitle_lbl)
 
 	var summary_card := _create_modal_row_panel()
-	_victory_summary_label = _create_status_label("VictorySummaryLabel", "", Color(0.92, 0.96, 0.98), 15)
+	_victory_summary_label = _create_status_label("VictorySummaryLabel", "", P.TEXT, 15)
 	_victory_summary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_victory_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	summary_card.add_child(_victory_summary_label)
@@ -831,13 +839,13 @@ func _build_victory_overlay(parent: Control) -> void:
 	btn_row.add_theme_constant_override("separation", 16)
 	vbox.add_child(btn_row)
 
-	var endless_btn := _create_action_button("继续无尽模式", Color(0.20, 0.56, 0.36), true)
+	var endless_btn := _create_action_button("继续无尽模式", P.ACTIVE, true)
 	endless_btn.name = "ContinueEndlessButton"
 	endless_btn.custom_minimum_size = Vector2(180.0, 44.0)
 	endless_btn.pressed.connect(_on_enter_endless_pressed)
 	btn_row.add_child(endless_btn)
 
-	var restart_btn := _create_action_button("重新开始", Color(0.32, 0.40, 0.52), true)
+	var restart_btn := _create_action_button("重新开始", P.SECONDARY, true)
 	restart_btn.name = "VictoryRestartButton"
 	restart_btn.custom_minimum_size = Vector2(150.0, 44.0)
 	restart_btn.pressed.connect(_on_restart_pressed)
@@ -856,7 +864,7 @@ func _build_game_over_overlay(parent: Control) -> void:
 	_game_over_backdrop = ColorRect.new()
 	_game_over_backdrop.name = "GameOverBackdrop"
 	_game_over_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_game_over_backdrop.color = Color(0.02, 0.03, 0.05, 0.78)
+	_game_over_backdrop.color = P.VEIL
 	_game_over_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	_game_over_backdrop.visible = false
 	parent.add_child(_game_over_backdrop)
@@ -877,20 +885,21 @@ func _build_game_over_overlay(parent: Control) -> void:
 	vbox.add_theme_constant_override("separation", 12)
 	panel.add_child(vbox)
 
-	var title_lbl := _create_status_label("GameOverTitle", "求生失败", Color(1.0, 0.40, 0.36), 24)
+	vbox.add_child(Mark.icon("night", P.ALERT, 50))
+	var title_lbl := _create_status_label("GameOverTitle", "求生失败", P.ALERT, 24)
 	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title_lbl)
 
-	_game_over_reason_label = _create_status_label("GameOverReasonLabel", "庇护所已被野怪摧毁", Color(0.95, 0.92, 0.90), 16)
+	_game_over_reason_label = _create_status_label("GameOverReasonLabel", "庇护所已被野怪摧毁", P.TEXT, 16)
 	_game_over_reason_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_game_over_reason_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(_game_over_reason_label)
 
-	_game_over_days_label = _create_status_label("GameOverDaysLabel", "存活至第 1 天", Color(0.76, 0.86, 0.94), 15)
+	_game_over_days_label = _create_status_label("GameOverDaysLabel", "存活至第 1 天", P.MUTE, 15)
 	_game_over_days_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(_game_over_days_label)
 
-	var restart_btn := _create_action_button("重新开始", Color(0.22, 0.54, 0.36), true)
+	var restart_btn := _create_action_button("重新开始", P.ACTIVE, true)
 	restart_btn.name = "RestartButton"
 	restart_btn.custom_minimum_size = Vector2(180.0, 42.0)
 	restart_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -947,6 +956,7 @@ func _rebuild_modal_content() -> void:
 		_modal_content_box.remove_child(child)
 		child.queue_free()
 
+	_chat_log.visible = _active_modal_type == "chat_history"
 	match _active_modal_type:
 		"upgrade":
 			_populate_upgrade_modal()
@@ -983,7 +993,7 @@ func _populate_upgrade_modal() -> void:
 		var done_lbl := _create_status_label(
 			"MaxedLabel",
 			"当前已升级至本阶段最高等级：Lv3 普通的石屋（6m × 6m，防御 22，耐久 900）。\nLv4+ 更高阶石砌/砖石建筑留待无尽模式扩展。",
-			Color(0.55, 0.92, 0.66),
+			P.MINT,
 			15
 		)
 		done_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1005,19 +1015,19 @@ func _populate_upgrade_modal() -> void:
 	vbox.add_theme_constant_override("separation", 8)
 	card.add_child(vbox)
 
-	vbox.add_child(_create_status_label("NextTitle", "下一级目标：Lv%d %s" % [next_lv, next_name], Color(0.98, 0.90, 0.56), 17))
-	vbox.add_child(_create_status_label("NextStats", "尺寸扩展：%dm × %dm   |   耐久上限：%d   |   防御：%d" % [next_size, next_size, next_hp, next_def], Color(0.86, 0.92, 0.96), 14))
-	vbox.add_child(_create_status_label("NextUnlock", "核心解锁：%s" % next_unlock, Color(0.62, 0.88, 1.0), 14))
+	vbox.add_child(_create_status_label("NextTitle", "下一级目标：Lv%d %s" % [next_lv, next_name], P.GOLD, 17))
+	vbox.add_child(_create_status_label("NextStats", "尺寸扩展：%dm × %dm   |   耐久上限：%d   |   防御：%d" % [next_size, next_size, next_hp, next_def], P.TEXT, 14))
+	vbox.add_child(_create_status_label("NextUnlock", "核心解锁：%s" % next_unlock, P.SKY, 14))
 
 	var req_box := HBoxContainer.new()
 	req_box.add_theme_constant_override("separation", 12)
 	vbox.add_child(req_box)
-	req_box.add_child(_create_status_label("CostPrefix", "升级耗材：", Color(0.84, 0.88, 0.92), 14))
+	req_box.add_child(_create_status_label("CostPrefix", "升级耗材：", P.MUTE, 14))
 	_append_cost_badges(req_box, cost)
 
 	var can_do: bool = bool(check.get("ok", false))
 	var btn_text: String = "立即升级至 Lv%d" % next_lv if can_do else "材料不足"
-	var btn_col: Color = Color(0.20, 0.56, 0.34) if can_do else Color(0.28, 0.31, 0.36)
+	var btn_col: Color = P.ACTIVE if can_do else P.CARD
 	var upgrade_btn := _create_action_button(btn_text, btn_col, can_do)
 	upgrade_btn.custom_minimum_size = Vector2(200.0, 40.0)
 	upgrade_btn.pressed.connect(func() -> void:
@@ -1052,36 +1062,37 @@ func _populate_workbench_modal() -> void:
 		var hbox := HBoxContainer.new()
 		hbox.add_theme_constant_override("separation", 12)
 		card.add_child(hbox)
+		hbox.add_child(Mark.icon(tool_id, P.GOLD if not locked else P.DIM, 40))
 
 		var info_col := VBoxContainer.new()
 		info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		info_col.add_theme_constant_override("separation", 4)
 		hbox.add_child(info_col)
 
-		var title_color: Color = Color(0.56, 0.94, 0.68) if owned else (Color(0.58, 0.62, 0.67) if locked else Color(0.96, 0.97, 0.98))
-		var tag: String = "【当前已装备】" if (owned and tool_id == equipped_id) else ("【已拥有】" if owned else "【需 Lv%d】" % req_lv)
+		var title_color: Color = P.MINT if owned else (P.DIM if locked else P.TEXT)
+		var tag: String = "·  已装备" if (owned and tool_id == equipped_id) else ("·  已拥有" if owned else "·  Lv%d" % req_lv)
 		info_col.add_child(_create_status_label(tool_id + "_Title", "%s  %s" % [String(cfg.get("name", tool_id)), tag], title_color, 15))
-		info_col.add_child(_create_status_label(tool_id + "_Desc", String(cfg.get("desc", "")), Color(0.78, 0.84, 0.89), 13))
+		info_col.add_child(_create_status_label(tool_id + "_Desc", String(cfg.get("desc", "")), P.MUTE, 13))
 
 		var cost_row := HBoxContainer.new()
 		cost_row.add_theme_constant_override("separation", 10)
 		info_col.add_child(cost_row)
-		cost_row.add_child(_create_status_label(tool_id + "_CostLbl", "配方：", Color(0.74, 0.80, 0.86), 13))
+		cost_row.add_child(_create_status_label(tool_id + "_CostLbl", "配方：", P.MUTE, 13))
 		_append_cost_badges(cost_row, cost)
 
 		var btn: Button
 		if owned:
 			var is_equipped: bool = (tool_id == equipped_id)
-			btn = _create_action_button("已装备" if is_equipped else "点击装备", Color(0.24, 0.44, 0.62) if not is_equipped else Color(0.26, 0.30, 0.35), not is_equipped)
+			btn = _create_action_button("已装备" if is_equipped else "点击装备", P.SECONDARY if not is_equipped else P.CARD, not is_equipped)
 			if not is_equipped:
 				btn.pressed.connect(func() -> void:
 					if stats != null:
 						stats.equip_tool(tool_id)
 				)
 		elif locked:
-			btn = _create_action_button("需 Lv%d 解锁" % req_lv, Color(0.26, 0.29, 0.33), false)
+			btn = _create_action_button("需 Lv%d 解锁" % req_lv, P.CARD, false)
 		else:
-			btn = _create_action_button("制作" if can_craft else "材料不足", Color(0.20, 0.56, 0.34) if can_craft else Color(0.28, 0.31, 0.36), can_craft)
+			btn = _create_action_button("制作" if can_craft else "材料不足", P.ACTIVE if can_craft else P.CARD, can_craft)
 			if can_craft:
 				btn.pressed.connect(func() -> void:
 					if _crafting_system != null:
@@ -1119,16 +1130,16 @@ func _populate_campfire_modal() -> void:
 		info_col.add_theme_constant_override("separation", 4)
 		hbox.add_child(info_col)
 
-		info_col.add_child(_create_status_label(recipe_id + "_Title", "%s（背包已有 x%d）" % [String(cfg.get("name", recipe_id)), owned_cnt], Color(0.98, 0.86, 0.62), 16))
-		info_col.add_child(_create_status_label(recipe_id + "_Desc", String(cfg.get("desc", "")), Color(0.80, 0.88, 0.92), 13))
+		info_col.add_child(_create_status_label(recipe_id + "_Title", "%s（背包已有 x%d）" % [String(cfg.get("name", recipe_id)), owned_cnt], P.GOLD, 16))
+		info_col.add_child(_create_status_label(recipe_id + "_Desc", String(cfg.get("desc", "")), P.MUTE, 13))
 
 		var cost_row := HBoxContainer.new()
 		cost_row.add_theme_constant_override("separation", 10)
 		info_col.add_child(cost_row)
-		cost_row.add_child(_create_status_label(recipe_id + "_CostLbl", "消耗：", Color(0.74, 0.80, 0.86), 13))
+		cost_row.add_child(_create_status_label(recipe_id + "_CostLbl", "消耗：", P.MUTE, 13))
 		_append_cost_badges(cost_row, cost)
 
-		var btn := _create_action_button("烤制 x1" if can_cook else String(check.get("reason", "材料不足")), Color(0.72, 0.40, 0.16) if can_cook else Color(0.28, 0.31, 0.36), can_cook)
+		var btn := _create_action_button("烤制 x1" if can_cook else String(check.get("reason", "材料不足")), P.ACTIVE if can_cook else P.CARD, can_cook)
 		btn.custom_minimum_size = Vector2(124.0, 40.0)
 		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		if can_cook:
@@ -1153,7 +1164,7 @@ func _populate_storage_modal() -> void:
 	var inv_vbox := VBoxContainer.new()
 	inv_vbox.add_theme_constant_override("separation", 6)
 	inv_card.add_child(inv_vbox)
-	inv_vbox.add_child(_create_status_label("InvTitle", "当前物资储备", Color(0.96, 0.90, 0.64), 15))
+	inv_vbox.add_child(_create_status_label("InvTitle", "当前物资储备", P.GOLD, 15))
 
 	var inv: Dictionary = stats.get_inventory_snapshot()
 	var line1: String = "补给：矿泉水 x%d   |   面包 x%d   |   烤兔肉 x%d   |   烤鸡肉 x%d" % [
@@ -1175,16 +1186,16 @@ func _populate_storage_modal() -> void:
 		int(inv.get("fang", 0)),
 		int(inv.get("boss_fang", 0)),
 	]
-	inv_vbox.add_child(_create_status_label("InvLine1", line1, Color(0.88, 0.93, 0.97), 14))
-	inv_vbox.add_child(_create_status_label("InvLine2", line2, Color(0.88, 0.93, 0.97), 14))
-	inv_vbox.add_child(_create_status_label("InvLine3", line3, Color(0.88, 0.93, 0.97), 14))
+	inv_vbox.add_child(_create_status_label("InvLine1", line1, P.TEXT, 14))
+	inv_vbox.add_child(_create_status_label("InvLine2", line2, P.TEXT, 14))
+	inv_vbox.add_child(_create_status_label("InvLine3", line3, P.TEXT, 14))
 	_modal_content_box.add_child(inv_card)
 
 	var tools_card := _create_modal_row_panel()
 	var tools_vbox := VBoxContainer.new()
 	tools_vbox.add_theme_constant_override("separation", 6)
 	tools_card.add_child(tools_vbox)
-	tools_vbox.add_child(_create_status_label("ToolsTitle", "已拥有工具与防身武器（点击快速装备）", Color(0.66, 0.88, 1.0), 15))
+	tools_vbox.add_child(_create_status_label("ToolsTitle", "已拥有工具与防身武器（点击快速装备）", P.SKY, 15))
 
 	var owned_list: Array[String] = stats.get_owned_tools()
 	var equipped_id: String = stats.get_equipped_tool_id()
@@ -1194,7 +1205,7 @@ func _populate_storage_modal() -> void:
 	for tid: String in owned_list:
 		var t_name: String = String(Config.get_tool_config(tid).get("name", tid))
 		var is_eq: bool = (tid == equipped_id)
-		var btn := _create_action_button(t_name + (" ✓" if is_eq else ""), Color(0.24, 0.50, 0.36) if is_eq else Color(0.26, 0.38, 0.52), not is_eq)
+		var btn := _create_action_button(t_name + (" ✓" if is_eq else ""), P.ACTIVE if is_eq else P.SECONDARY, not is_eq)
 		btn.custom_minimum_size = Vector2(92.0, 34.0)
 		if not is_eq:
 			btn.pressed.connect(func() -> void:
@@ -1216,57 +1227,24 @@ func _populate_chat_history_modal() -> void:
 			total_cnt = int(_chat_channel.get_total_survivors())
 	_modal_subtitle_label.text = "当前区域存活：%d / %d   |   按 [Tab] 或 [Esc] 关闭并返回" % [alive_cnt, total_cnt]
 
-	var scroll := ScrollContainer.new()
-	scroll.name = "ChatHistoryScroll"
-	scroll.custom_minimum_size = Vector2(560.0, 340.0)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_modal_content_box.add_child(scroll)
-
-	var list_vbox := VBoxContainer.new()
-	list_vbox.name = "ChatHistoryList"
-	list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list_vbox.add_theme_constant_override("separation", 6)
-	scroll.add_child(list_vbox)
-
-	var records: Array[Dictionary] = []
-	if _chat_channel != null and _chat_channel.has_method("get_message_history"):
-		records = _chat_channel.get_message_history()
-
-	if records.is_empty():
-		var empty_lbl := _create_status_label("EmptyChatLabel", "暂无区域频道消息。", Color(0.70, 0.76, 0.82), 14)
-		list_vbox.add_child(empty_lbl)
-		return
-
-	for idx: int in range(records.size()):
-		var rec: Dictionary = records[idx]
-		var rec_day: int = int(rec.get("day", 1))
-		var rec_clock: String = String(rec.get("clock", "06:00"))
-		var sender: String = String(rec.get("sender", "系统"))
-		var content: String = String(rec.get("content", ""))
-		var msg_type: String = String(rec.get("msg_type", "player"))
-
-		var row_card := _create_modal_row_panel()
-		var line_lbl := _create_status_label(
-			"ChatRecord_%d" % idx,
-			"[D%d %s] %s：%s" % [rec_day, rec_clock, sender, content],
-			_get_chat_message_color(msg_type),
-			14
-		)
-		line_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		line_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row_card.add_child(line_lbl)
-		list_vbox.add_child(row_card)
-
-	# 下一帧自动滚至最新一条消息
-	if is_inside_tree():
-		call_deferred("_scroll_chat_history_to_bottom", scroll)
+	var keys := _create_status_label("bindings",
+		"WASD  移动     Space  跳跃     左键  采集 / 攻击     E  交互或开关门     按住 E  屋内修补\nQ / 滚轮  切换装备     1  喝水     2  吃面包     3  吃烤肉     Esc  关闭面板或释放鼠标\nT  下一时段     F7  发物资     F8  扣状态     F9  回满     F10 / F11  第 7 / 4 天黄昏", P.MUTE, 13)
+	_modal_content_box.add_child(keys)
+	var bar := _chat_log.get_v_scroll_bar()
+	bar.value = bar.max_value
 
 
-func _scroll_chat_history_to_bottom(scroll: ScrollContainer) -> void:
-	if is_instance_valid(scroll):
-		var vbar: VScrollBar = scroll.get_v_scroll_bar()
-		if vbar != null:
-			scroll.scroll_vertical = int(vbar.max_value)
+func _append_chat_record(record: Dictionary) -> void:
+	if _chat_log.get_paragraph_count() >= _chat_channel.MAX_HISTORY_MESSAGES:
+		_chat_log.remove_paragraph(0)
+	if _chat_log.get_total_character_count() > 0:
+		_chat_log.newline()
+	_chat_log.push_color(P.MUTE)
+	_chat_log.add_text("[D%d %s]  " % [record.day, record.clock])
+	_chat_log.pop()
+	_chat_log.push_color(_get_chat_message_color(record.msg_type))
+	_chat_log.add_text("%s：%s" % [record.sender, record.content])
+	_chat_log.pop()
 
 
 func _append_cost_badges(parent: HBoxContainer, cost: Dictionary) -> void:
@@ -1276,7 +1254,7 @@ func _append_cost_badges(parent: HBoxContainer, cost: Dictionary) -> void:
 		var req: int = int(cost[key])
 		var have: int = stats.get_item_count(item_id) if stats != null else 0
 		var enough: bool = have >= req
-		var col: Color = Color(0.52, 0.94, 0.62) if enough else Color(1.0, 0.50, 0.44)
+		var col: Color = P.MINT if enough else P.ALERT
 		parent.add_child(_create_status_label(
 			"Cost_" + item_id,
 			"%s %d/%d" % [Config.get_item_name(item_id), have, req],
@@ -1287,11 +1265,13 @@ func _append_cost_badges(parent: HBoxContainer, cost: Dictionary) -> void:
 
 func _create_panel_style() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.08, 0.11, 0.14, 0.68)
-	style.border_color = Color(0.72, 0.84, 0.94, 0.20)
+	style.bg_color = P.PANEL
+	style.border_color = P.LINE
 	style.set_border_width_all(1)
-	style.set_corner_radius_all(6)
-	style.content_margin_left = 12.0
+	style.set_corner_radius_all(10)
+	style.content_margin_left = 14.0
+	style.shadow_size = 4
+	style.shadow_color = P.SHADOW
 	style.content_margin_right = 14.0
 	style.content_margin_top = 8.0
 	style.content_margin_bottom = 8.0
@@ -1301,9 +1281,9 @@ func _create_panel_style() -> StyleBoxFlat:
 func _create_compact_panel_style(bg_col: Color) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = bg_col
-	style.border_color = Color(0.76, 0.86, 0.95, 0.22)
+	style.border_color = P.LINE
 	style.set_border_width_all(1)
-	style.set_corner_radius_all(5)
+	style.set_corner_radius_all(8)
 	style.content_margin_left = 11.0
 	style.content_margin_right = 11.0
 	style.content_margin_top = 5.0
@@ -1313,11 +1293,15 @@ func _create_compact_panel_style(bg_col: Color) -> StyleBoxFlat:
 
 func _create_modal_panel_style() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.09, 0.12, 0.16, 0.95)
-	style.border_color = Color(0.68, 0.80, 0.92, 0.36)
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(8)
-	style.content_margin_left = 20.0
+	style.bg_color = P.SLATE
+	style.border_color = P.LINE
+	style.set_border_width_all(1)
+	style.border_width_top = 3
+	style.border_color = P.GOLD
+	style.shadow_color = P.SHADOW
+	style.shadow_size = 12
+	style.set_corner_radius_all(13)
+	style.content_margin_left = 22.0
 	style.content_margin_right = 20.0
 	style.content_margin_top = 16.0
 	style.content_margin_bottom = 18.0
@@ -1327,10 +1311,10 @@ func _create_modal_panel_style() -> StyleBoxFlat:
 func _create_modal_row_panel() -> PanelContainer:
 	var panel := PanelContainer.new()
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.13, 0.17, 0.22, 0.92)
-	style.border_color = Color(0.64, 0.76, 0.88, 0.20)
+	style.bg_color = P.CARD
+	style.border_color = P.LINE
 	style.set_border_width_all(1)
-	style.set_corner_radius_all(6)
+	style.set_corner_radius_all(10)
 	style.content_margin_left = 14.0
 	style.content_margin_right = 14.0
 	style.content_margin_top = 10.0
@@ -1360,14 +1344,14 @@ func _create_action_button(label_text: String, bg_color: Color, enabled: bool) -
 	pressed.bg_color = bg_color.darkened(0.14)
 
 	var disabled_style := normal.duplicate() as StyleBoxFlat
-	disabled_style.bg_color = Color(0.22, 0.25, 0.29, 0.78)
+	disabled_style.bg_color = P.CARD
 
 	btn.add_theme_stylebox_override("normal", normal)
 	btn.add_theme_stylebox_override("hover", hover)
 	btn.add_theme_stylebox_override("pressed", pressed)
 	btn.add_theme_stylebox_override("disabled", disabled_style)
-	btn.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
-	btn.add_theme_color_override("font_disabled_color", Color(0.62, 0.66, 0.70))
+	btn.add_theme_color_override("font_color", P.TEXT)
+	btn.add_theme_color_override("font_disabled_color", P.DIM)
 	btn.add_theme_font_size_override("font_size", 14)
 	return btn
 
@@ -1408,20 +1392,21 @@ func _on_time_updated(day: int, hour: float, phase: String) -> void:
 	if _day_label != null:
 		var prefix: String = "无尽模式 · " if _is_endless_mode else ""
 		_day_label.text = "%s第 %d 天 · %s (%02d:%02d)" % [prefix, day, Config.get_phase_display_name(phase), hh, mm]
-		var day_col: Color = Color(0.96, 0.97, 0.98)
+		var day_col: Color = P.GOLD
 		if phase == "dusk":
-			day_col = Color(1.0, 0.74, 0.44)
+			day_col = P.GOLD
 		elif phase == "night":
-			day_col = Color(0.72, 0.80, 1.0)
+			day_col = P.SKY
 		elif _is_endless_mode:
-			day_col = Color(0.78, 0.96, 0.84)
+			day_col = P.MINT
 		_day_label.add_theme_color_override("font_color", day_col)
+		_clock_mark.update_mark(phase, day_col)
 
 	if not _is_shield_expired and _shield_label != null:
 		var remain: int = maxi(0, Config.SHIELD_DURATION_DAYS - day + 1)
 		if remain > 0:
 			_shield_label.text = "新手保护罩：剩余 %d 天" % remain
-			_shield_label.add_theme_color_override("font_color", Color(0.62, 0.87, 1.0))
+			_shield_label.add_theme_color_override("font_color", P.SKY)
 
 
 func _on_phase_changed(_day: int, new_phase: String) -> void:
@@ -1443,7 +1428,7 @@ func _on_shield_expired() -> void:
 	_is_shield_expired = true
 	if _shield_label != null:
 		_shield_label.text = "保护罩：已消散"
-		_shield_label.add_theme_color_override("font_color", Color(0.96, 0.44, 0.40))
+		_shield_label.add_theme_color_override("font_color", P.ALERT)
 	_refresh_safe_zone_label()
 
 
@@ -1458,7 +1443,7 @@ func _on_shelter_upgraded(new_level: int, shelter_data: Dictionary) -> void:
 		_shelter_label.text = "庇护所：Lv%d %s" % [new_level, s_name]
 	_update_shelter_hp_display(cur_hp, max_hp)
 
-	if not _active_modal_type.is_empty():
+	if _active_modal_type not in ["", "chat_history"]:
 		_rebuild_modal_content()
 
 
@@ -1480,11 +1465,11 @@ func _update_shelter_hp_display(cur_hp: int, max_hp: int) -> void:
 		var fill_sb: StyleBoxFlat = _shelter_hp_bar.get_theme_stylebox("fill") as StyleBoxFlat
 		if fill_sb != null:
 			if ratio <= 0.30:
-				fill_sb.bg_color = Color(0.92, 0.30, 0.28)
+				fill_sb.bg_color = P.HEALTH
 			elif ratio <= 0.65:
-				fill_sb.bg_color = Color(0.92, 0.68, 0.26)
+				fill_sb.bg_color = P.GOLD
 			else:
-				fill_sb.bg_color = Color(0.36, 0.80, 0.62)
+				fill_sb.bg_color = P.HEAL
 
 
 func _on_game_over_triggered(reason: String) -> void:
@@ -1514,8 +1499,15 @@ func _on_game_over_triggered(reason: String) -> void:
 		_game_over_backdrop.visible = true
 
 
+func _fold_chat() -> void:
+	_chat_preview_box.hide()
+	_chat_preview_panel.size.y = 0
+
+
 func _on_chat_message_received(sender: String, content: String, msg_type: String) -> void:
 	if _chat_preview_box != null:
+		_chat_preview_box.show()
+		_chat_timeout.start()
 		while _chat_preview_box.get_child_count() >= MAX_CHAT_PREVIEW_LINES:
 			var oldest: Node = _chat_preview_box.get_child(0)
 			_chat_preview_box.remove_child(oldest)
@@ -1528,27 +1520,31 @@ func _on_chat_message_received(sender: String, content: String, msg_type: String
 			12
 		)
 		line_lbl.custom_minimum_size = Vector2(304.0, 0.0)
+		line_lbl.add_theme_font_size_override("font_size", 13)
+		line_lbl.max_lines_visible = 2
+		line_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		line_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_chat_preview_box.add_child(line_lbl)
+		_chat_preview_panel.size.y = 0
 
-	if _active_modal_type == "chat_history":
-		_rebuild_modal_content()
+	if _chat_channel != null and _chat_channel.get_message_count() > 0:
+		_append_chat_record(_chat_channel.get_latest_message())
 
 
 func _get_chat_message_color(msg_type: String) -> Color:
 	match msg_type:
 		"warning":
-			return Color(1.0, 0.44, 0.38)
+			return P.ALERT
 		"system":
-			return Color(1.0, 0.84, 0.42)
+			return P.GOLD
 		_:
-			return Color(0.88, 0.91, 0.94)
+			return P.TEXT
 
 
 func _on_survivor_count_updated(alive: int, total: int) -> void:
 	if _survivor_count_label != null:
 		_survivor_count_label.text = "%s区 存活：%d / %d" % [Config.REGION_CODE, alive, total]
-		var col: Color = Color(1.0, 0.48, 0.42) if alive <= 400 else (Color(1.0, 0.78, 0.44) if alive <= 700 else Color(0.68, 0.88, 1.0))
+		var col: Color = P.ALERT if alive <= 400 else (P.GOLD if alive <= 700 else P.MINT)
 		_survivor_count_label.add_theme_color_override("font_color", col)
 	if _active_modal_type == "chat_history":
 		_rebuild_modal_content()
@@ -1560,7 +1556,7 @@ func _on_beast_tide_wave_started(day: int, wave_index: int, total_waves: int, ha
 	var mode_tag: String = "无尽" if day > Config.MAIN_GOAL_DAYS else ""
 	var boss_tag: String = "（Lv3 狂暴野狗头领现身！）" if has_boss else ""
 	_beast_tide_label.text = "第 %d 晚%s兽潮 · 第 %d/%d 波%s" % [day, mode_tag, wave_index, total_waves, boss_tag]
-	_beast_tide_label.add_theme_color_override("font_color", Color(1.0, 0.50, 0.44) if has_boss else Color(1.0, 0.84, 0.62))
+	_beast_tide_label.add_theme_color_override("font_color", P.ALERT if has_boss else P.GOLD)
 	_beast_tide_panel.visible = true
 	_beast_tide_panel.reset_size()
 
@@ -1572,7 +1568,7 @@ func _on_beast_tide_break_updated(remaining_sec: float, next_wave_index: int, to
 		return
 	var sec_val: int = maxi(1, int(ceilf(remaining_sec)))
 	_beast_tide_label.text = "喘息修补期 · 第 %d/%d 波将在 %ds 后袭来，抓紧修补庇护所！" % [next_wave_index, total_waves, sec_val]
-	_beast_tide_label.add_theme_color_override("font_color", Color(0.66, 0.94, 0.76))
+	_beast_tide_label.add_theme_color_override("font_color", P.MINT)
 	_beast_tide_panel.visible = true
 	_beast_tide_panel.reset_size()
 
@@ -1659,8 +1655,9 @@ func set_repair_progress(active: bool, ratio: float, label_text: String = "") ->
 func _on_equipped_item_changed(item_id: String) -> void:
 	var tool_name: String = String(Config.get_tool_config(item_id).get("name", "生锈手斧"))
 	if _tool_slot_label != null:
+		_tool_mark.update_mark(item_id, P.GOLD)
 		_tool_slot_label.text = "[手持] %s [Q/滚轮]" % tool_name
-	if not _active_modal_type.is_empty():
+	if _active_modal_type not in ["", "chat_history"]:
 		_rebuild_modal_content()
 
 
@@ -1681,7 +1678,7 @@ func _update_stat_bar(bar: ProgressBar, lbl: Label, value: float, max_val: float
 	if lbl != null:
 		var display_val: int = int(ceilf(value)) if value > 0.0 and value < 1.0 else int(roundf(value))
 		lbl.text = "%d/%d" % [display_val, int(max_val)]
-		var text_col: Color = Color(1.0, 0.42, 0.40) if value <= 20.0 else Color(0.94, 0.96, 0.98)
+		var text_col: Color = P.ALERT if value <= 20.0 else P.TEXT
 		lbl.add_theme_color_override("font_color", text_col)
 
 
@@ -1694,23 +1691,23 @@ func _on_inventory_changed(inventory: Dictionary) -> void:
 		_water_slot_label.text = "[1] 矿泉水 x%d" % water_cnt
 		_water_slot_label.add_theme_color_override(
 			"font_color",
-			Color(0.54, 0.86, 1.0) if water_cnt > 0 else Color(0.58, 0.62, 0.66)
+			P.SKY if water_cnt > 0 else P.DIM
 		)
 	if _bread_slot_label != null:
 		_bread_slot_label.text = "[2] 面包 x%d" % bread_cnt
 		_bread_slot_label.add_theme_color_override(
 			"font_color",
-			Color(0.98, 0.78, 0.44) if bread_cnt > 0 else Color(0.58, 0.62, 0.66)
+			P.GOLD if bread_cnt > 0 else P.DIM
 		)
 	if _cooked_meat_slot_label != null:
 		_cooked_meat_slot_label.text = "[3] 烤肉 x%d" % cooked_cnt
 		_cooked_meat_slot_label.add_theme_color_override(
 			"font_color",
-			Color(1.0, 0.68, 0.42) if cooked_cnt > 0 else Color(0.58, 0.62, 0.66)
+			P.GOLD if cooked_cnt > 0 else P.DIM
 		)
 
 	if _resource_summary_label != null:
-		_resource_summary_label.text = "木材 %d  |  石块 %d  |  铁矿石 %d  |  兔肉 %d  |  鸡肉 %d  |  毛皮 %d  |  羽毛 %d  |  兽牙 %d  |  头领兽牙 %d" % [
+		_resource_summary_label.text = "木材 %d    石块 %d    铁矿石 %d    兔肉 %d    鸡肉 %d    毛皮 %d    羽毛 %d    兽牙 %d    头领兽牙 %d" % [
 			int(inventory.get("wood", 0)),
 			int(inventory.get("stone", 0)),
 			int(inventory.get("iron_ore", 0)),
@@ -1722,7 +1719,7 @@ func _on_inventory_changed(inventory: Dictionary) -> void:
 			int(inventory.get("boss_fang", 0)),
 		]
 
-	if not _active_modal_type.is_empty():
+	if _active_modal_type not in ["", "chat_history"]:
 		_rebuild_modal_content()
 
 
@@ -1755,6 +1752,10 @@ func _on_target_hovered(target_info: Dictionary) -> void:
 		var max_hp: int = int(target_info.get("max_hp", 0))
 		_hover_label.text = "[左键] %s %s (%d/%d)" % [action_text, target_name, hp, max_hp]
 
+	# 近距离瞄准时为脸部和命中特效留出空间。
+	var offset := 112.0 if kind in ["animal", "enemy"] else (66.0 if kind == "gatherable" else 24.0)
+	_hover_panel.offset_top = offset
+	_hover_panel.offset_bottom = offset
 	_hover_panel.visible = true
 	_hover_panel.reset_size()
 
@@ -1764,26 +1765,31 @@ func _on_toast_requested(message: String, tone: String) -> void:
 	if _toast_box == null or message.is_empty():
 		return
 
+	for old: Node in _toast_box.get_children():
+		if old.get_meta("message", "") == message:
+			_toast_box.remove_child(old)
+			old.queue_free()
 	while _toast_box.get_child_count() >= MAX_ACTIVE_TOASTS:
 		var oldest: Node = _toast_box.get_child(0)
 		_toast_box.remove_child(oldest)
 		oldest.queue_free()
 
 	var toast_panel := PanelContainer.new()
+	toast_panel.set_meta("message", message)
 	toast_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	toast_panel.add_theme_stylebox_override("panel", _create_compact_panel_style(Color(0.06, 0.09, 0.12, 0.82)))
+	toast_panel.add_theme_stylebox_override("panel", _create_compact_panel_style(P.PANEL))
 
-	var text_color: Color = Color(0.93, 0.96, 0.98)
+	var text_color: Color = P.TEXT
 	match tone:
 		"gain":
-			text_color = Color(0.48, 0.96, 0.62)
+			text_color = P.MINT
 		"heal":
-			text_color = Color(0.46, 0.88, 1.0)
+			text_color = P.SKY
 		"warn":
-			text_color = Color(1.0, 0.72, 0.34)
+			text_color = P.GOLD
 		"danger":
-			text_color = Color(1.0, 0.38, 0.34)
+			text_color = P.ALERT
 
 	var toast_label := _create_status_label("ToastLabel", message, text_color, 14)
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

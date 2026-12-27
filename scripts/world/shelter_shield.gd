@@ -10,38 +10,10 @@ extends Node3D
 
 const Config = preload("res://scripts/core/game_config.gd")
 
-const SHIELD_SHADER_CODE: String = """
-shader_type spatial;
-render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
-
-uniform vec3 shield_color : source_color = vec3(0.42, 0.78, 1.0);
-uniform float base_alpha : hint_range(0.0, 0.4) = 0.05;
-uniform float rim_alpha : hint_range(0.0, 0.8) = 0.34;
-uniform float fresnel_power : hint_range(0.5, 8.0) = 2.5;
-uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
-uniform float fade_alpha : hint_range(0.0, 1.0) = 1.0;
-
-varying vec3 v_world_pos;
-
-void vertex() {
-	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-
-void fragment() {
-	if (v_world_pos.y < -0.05) {
-		discard;
-	}
-	float ndotv = abs(dot(normalize(NORMAL), normalize(VIEW)));
-	float fresnel = pow(max(1.0 - ndotv, 0.0001), fresnel_power);
-	float ground_ring = (1.0 - smoothstep(0.0, 0.55, abs(v_world_pos.y))) * 0.25;
-	float subtle_band = (sin(v_world_pos.y * 4.5 - TIME * 1.1) * 0.5 + 0.5) * 0.025;
-	float pulse = 0.93 + 0.07 * sin(TIME * 1.5);
-	vec3 col = mix(shield_color, vec3(0.88, 0.96, 1.0), hit_flash * 0.75);
-	float flash_boost = hit_flash * 0.22;
-	ALBEDO = col;
-	ALPHA = clamp((base_alpha + subtle_band + fresnel * rim_alpha + ground_ring + flash_boost) * pulse * fade_alpha, 0.0, 0.72);
-}
-"""
+const P = preload("res://scripts/assets/palette_config.gd")
+const SHIELD = preload("res://scripts/assets/shield.gdshader")
+var _ripples := PackedVector4Array([Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO])
+var _next_ripple := 0
 
 var shield_radius: float = Config.SHIELD_RADIUS
 var remaining_days: int = Config.SHIELD_DURATION_DAYS
@@ -63,7 +35,6 @@ var _shelter_wall_height: float = 2.4
 var _tracked_player: Node3D
 var _is_player_inside: bool = false
 var _initial_synced: bool = false
-var _hit_flash_tween: Tween
 var _expire_tween: Tween
 
 
@@ -72,6 +43,8 @@ func _ready() -> void:
 	_build_safe_zone_area()
 	_build_shield_barrier()
 	_build_visual_dome()
+	set_process(false)
+	EventBus.shield_contact.connect(pulse_hit_feedback)
 	if not EventBus.shelter_upgraded.is_connected(_on_shelter_upgraded):
 		EventBus.shelter_upgraded.connect(_on_shelter_upgraded)
 	if not EventBus.day_started.is_connected(_on_day_started):
@@ -136,14 +109,16 @@ func _build_visual_dome() -> void:
 	_visual_sphere_mesh = SphereMesh.new()
 	_visual_sphere_mesh.radius = shield_radius
 	_visual_sphere_mesh.height = shield_radius * 2.0
-	_visual_sphere_mesh.radial_segments = 36
-	_visual_sphere_mesh.rings = 20
+	_visual_sphere_mesh.radial_segments = 112
+	_visual_sphere_mesh.rings = 54
 	visual_mesh.mesh = _visual_sphere_mesh
 
-	var shader := Shader.new()
-	shader.code = SHIELD_SHADER_CODE
 	_shield_mat = ShaderMaterial.new()
-	_shield_mat.shader = shader
+	_shield_mat.shader = SHIELD
+	_shield_mat.set_shader_parameter("ice", P.ICE)
+	_shield_mat.set_shader_parameter("rim", P.RIM)
+	_shield_mat.set_shader_parameter("impacts", _ripples)
+	_shield_mat.render_priority = 2
 	visual_mesh.material_override = _shield_mat
 
 	add_child(visual_mesh)
@@ -237,19 +212,23 @@ func expire_shield() -> void:
 
 
 ## Day 1-3 夜间野怪撞击护盾时的轻微受击闪烁（庇护所零伤害）
-func pulse_hit_feedback() -> void:
-	if not is_shield_active or _shield_mat == null or not is_inside_tree():
+func pulse_hit_feedback(point := Vector3.FORWARD) -> void:
+	if not is_shield_active or _shield_mat == null:
 		return
-	if _hit_flash_tween != null and _hit_flash_tween.is_valid():
-		_hit_flash_tween.kill()
-	_shield_mat.set_shader_parameter("hit_flash", 0.9)
-	_hit_flash_tween = create_tween()
-	_hit_flash_tween.tween_method(_set_hit_flash, 0.9, 0.0, 0.30)
+	var hit := global_position + (point - global_position).normalized() * shield_radius
+	_ripples[_next_ripple] = Vector4(hit.x, hit.y, hit.z, 1.0)
+	_next_ripple = (_next_ripple + 1) % _ripples.size()
+	set_process(true)
+	EventBus.impact.emit("shield", hit)
 
 
-func _set_hit_flash(val: float) -> void:
-	if _shield_mat != null:
-		_shield_mat.set_shader_parameter("hit_flash", val)
+func _process(delta: float) -> void:
+	var active := false
+	for i in _ripples.size():
+		_ripples[i].w = maxf(0.0, _ripples[i].w - delta * 1.32)
+		active = active or _ripples[i].w > 0.0
+	_shield_mat.set_shader_parameter("impacts", _ripples)
+	set_process(active)
 
 
 func _set_fade_alpha(val: float) -> void:

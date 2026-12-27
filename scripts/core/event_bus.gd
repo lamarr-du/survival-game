@@ -61,3 +61,9 @@ signal monster_killed(monster_level: int, monster_name: String, is_boss: bool)
 signal victory_triggered(stats_summary: Dictionary)
 ## 玩家选择从通关弹窗无缝进入无尽模式时触发。
 signal endless_mode_entered()
+
+# Presentation events. Positions are world coordinates, independent of collision ownership.
+signal lighting_changed(night: float, dusk: float)
+signal impact(kind: String, point: Vector3)
+signal sound_requested(cue: String)
+signal shield_contact(point: Vector3)

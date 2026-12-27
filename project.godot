@@ -22,6 +22,8 @@ EventBus="*res://scripts/core/event_bus.gd"
 
 window/size/viewport_width=1280
 window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
 
 [input]
 
@@ -130,3 +132,5 @@ debug_jump_day7_dusk={
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 lights_and_shadows/directional_shadow/size=1024
+
+anti_aliasing/quality/msaa_3d=1

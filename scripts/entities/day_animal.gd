@@ -1,6 +1,6 @@
 class_name DayAnimal
 extends CharacterBody3D
-## 白天普通生物灰盒实体（Slice 2：Lv1 小白兔 / Lv2 小鸡）
+## 白天普通生物实体（Slice 2：Lv1 小白兔 / Lv2 小鸡）
 ## 仅开启 Layer 3（interactable）供玩家准星与挥斧命中，移动与 Layer 1（world）碰撞，
 ## 并严格保持在保护罩外围空地范围内游走与受惊逃跑。
 
@@ -15,7 +15,10 @@ enum State {
 const ANIMAL_GRAVITY: float = 14.0
 const HIT_FLASH_DURATION: float = 0.13
 
-static var _shared_hit_flash_mat: StandardMaterial3D
+const G = preload("res://scripts/assets/geometry.gd")
+const P = preload("res://scripts/assets/palette_config.gd")
+const Creature = preload("res://scripts/assets/creature.gd")
+var _rig: Creature
 
 var animal_level: int = 1
 var animal_id: String = "white_rabbit"
@@ -114,89 +117,11 @@ func _build_body() -> void:
 	_visual_root = Node3D.new()
 	_visual_root.name = "VisualRoot"
 	add_child(_visual_root)
-
-	if animal_level == 1:
-		_build_rabbit_visuals(_visual_root)
-	else:
-		_build_chicken_visuals(_visual_root)
-
-
-func _build_rabbit_visuals(root: Node3D) -> void:
-	var fur_white := _make_mat(Color(0.95, 0.95, 0.96), 0.88)
-	var fur_soft := _make_mat(Color(0.89, 0.89, 0.91), 0.90)
-	var ear_pink := _make_mat(Color(0.95, 0.72, 0.76), 0.85)
-	var dark_eye := _make_mat(Color(0.10, 0.09, 0.11), 0.40)
-
-	# 白色主体躯干
-	_add_box_part(root, "Body", Vector3(0.34, 0.28, 0.50), Vector3(0.0, 0.20, 0.02), fur_white)
-	# 略抬起的头部（朝向 -Z）
-	_add_box_part(root, "Head", Vector3(0.24, 0.22, 0.24), Vector3(0.0, 0.35, -0.23), fur_white)
-	# 两只醒目的竖直长耳（白耳廓 + 浅粉耳心）
-	_add_box_part(root, "EarLeft", Vector3(0.065, 0.30, 0.08), Vector3(-0.075, 0.58, -0.21), fur_white)
-	_add_box_part(root, "EarRight", Vector3(0.065, 0.30, 0.08), Vector3(0.075, 0.58, -0.21), fur_white)
-	_add_box_part(root, "EarLeftInner", Vector3(0.032, 0.22, 0.025), Vector3(-0.075, 0.57, -0.245), ear_pink)
-	_add_box_part(root, "EarRightInner", Vector3(0.032, 0.22, 0.025), Vector3(0.075, 0.57, -0.245), ear_pink)
-	# 圆润白尾与浅粉鼻尖、黑眼睛
-	_add_box_part(root, "Tail", Vector3(0.13, 0.13, 0.13), Vector3(0.0, 0.22, 0.29), fur_soft)
-	_add_box_part(root, "Nose", Vector3(0.05, 0.04, 0.04), Vector3(0.0, 0.34, -0.36), ear_pink)
-	_add_box_part(root, "EyeLeft", Vector3(0.03, 0.035, 0.03), Vector3(-0.12, 0.38, -0.28), dark_eye)
-	_add_box_part(root, "EyeRight", Vector3(0.03, 0.035, 0.03), Vector3(0.12, 0.38, -0.28), dark_eye)
-	# 前后小爪子
-	_add_box_part(root, "PawFL", Vector3(0.08, 0.08, 0.12), Vector3(-0.11, 0.04, -0.15), fur_soft)
-	_add_box_part(root, "PawFR", Vector3(0.08, 0.08, 0.12), Vector3(0.11, 0.04, -0.15), fur_soft)
-	_add_box_part(root, "PawBL", Vector3(0.10, 0.09, 0.16), Vector3(-0.12, 0.045, 0.15), fur_soft)
-	_add_box_part(root, "PawBR", Vector3(0.10, 0.09, 0.16), Vector3(0.12, 0.045, 0.15), fur_soft)
-
-
-func _build_chicken_visuals(root: Node3D) -> void:
-	var body_cream := _make_mat(Color(0.95, 0.85, 0.44), 0.88)
-	var wing_warm := _make_mat(Color(0.87, 0.74, 0.34), 0.90)
-	var comb_red := _make_mat(Color(0.86, 0.17, 0.15), 0.75)
-	var beak_orange := _make_mat(Color(0.94, 0.56, 0.14), 0.80)
-	var dark_eye := _make_mat(Color(0.09, 0.08, 0.08), 0.40)
-
-	# 浅黄/米色小圆躯干与两侧小翅膀
-	_add_box_part(root, "Body", Vector3(0.29, 0.25, 0.38), Vector3(0.0, 0.25, 0.0), body_cream)
-	_add_box_part(root, "WingLeft", Vector3(0.05, 0.16, 0.24), Vector3(-0.17, 0.25, 0.01), wing_warm)
-	_add_box_part(root, "WingRight", Vector3(0.05, 0.16, 0.24), Vector3(0.17, 0.25, 0.01), wing_warm)
-	_add_box_part(root, "TailTuft", Vector3(0.14, 0.15, 0.12), Vector3(0.0, 0.35, 0.21), wing_warm)
-	# 头部 + 醒目红色小鸡冠 + 垂肉 + 橙黄尖嘴
-	_add_box_part(root, "Head", Vector3(0.20, 0.20, 0.20), Vector3(0.0, 0.41, -0.18), body_cream)
-	_add_box_part(root, "Comb", Vector3(0.055, 0.11, 0.16), Vector3(0.0, 0.55, -0.17), comb_red)
-	_add_box_part(root, "Wattle", Vector3(0.05, 0.07, 0.05), Vector3(0.0, 0.34, -0.28), comb_red)
-	_add_box_part(root, "Beak", Vector3(0.075, 0.055, 0.14), Vector3(0.0, 0.40, -0.33), beak_orange)
-	_add_box_part(root, "EyeLeft", Vector3(0.03, 0.03, 0.03), Vector3(-0.10, 0.44, -0.22), dark_eye)
-	_add_box_part(root, "EyeRight", Vector3(0.03, 0.03, 0.03), Vector3(0.10, 0.44, -0.22), dark_eye)
-	# 两只细橙色小脚
-	_add_box_part(root, "LegLeft", Vector3(0.04, 0.14, 0.04), Vector3(-0.07, 0.07, 0.0), beak_orange)
-	_add_box_part(root, "LegRight", Vector3(0.04, 0.14, 0.04), Vector3(0.07, 0.07, 0.0), beak_orange)
-	_add_box_part(root, "FootLeft", Vector3(0.07, 0.025, 0.10), Vector3(-0.07, 0.012, -0.02), beak_orange)
-	_add_box_part(root, "FootRight", Vector3(0.07, 0.025, 0.10), Vector3(0.07, 0.012, -0.02), beak_orange)
-
-
-func _make_mat(col: Color, roughness_val: float) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.roughness = roughness_val
-	return mat
-
-
-func _add_box_part(
-	parent: Node3D,
-	part_name: String,
-	box_size: Vector3,
-	pos: Vector3,
-	mat: StandardMaterial3D
-) -> void:
-	var mesh_inst := MeshInstance3D.new()
-	mesh_inst.name = part_name
-	var box := BoxMesh.new()
-	box.size = box_size
-	mesh_inst.mesh = box
-	mesh_inst.material_override = mat
-	mesh_inst.position = pos
-	parent.add_child(mesh_inst)
-	_mesh_instances.append(mesh_inst)
+	_rig = Creature.new()
+	_visual_root.add_child(_rig)
+	_rig.build("rabbit" if animal_level == 1 else "chick", animal_level, position.x)
+	_rig.add_contact(self)
+	_mesh_instances = _rig.parts
 
 
 func _pick_initial_state() -> void:
@@ -215,6 +140,7 @@ func _physics_process(delta: float) -> void:
 	if _is_dead:
 		return
 
+	_rig.animate(delta, self, state == State.FLEE)
 	if _flash_timer > 0.0:
 		_flash_timer -= delta
 		if _flash_timer <= 0.0:
@@ -491,12 +417,7 @@ func _set_hit_flash(enabled: bool) -> void:
 
 
 static func _get_hit_flash_material() -> StandardMaterial3D:
-	if _shared_hit_flash_mat == null:
-		_shared_hit_flash_mat = StandardMaterial3D.new()
-		_shared_hit_flash_mat.albedo_color = Color(1.0, 0.22, 0.18, 0.52)
-		_shared_hit_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_shared_hit_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	return _shared_hit_flash_mat
+	return G.flash("hurt", P.HURT)
 
 
 func is_dead() -> bool:

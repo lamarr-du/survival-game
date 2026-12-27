@@ -203,6 +203,7 @@ godot --headless --path . --script res://tests/smoke_test.gd
 
 
 2. **原子化提交**：
+* 每次 `git commit` 前必须读取暂存区中的待提交文件，逐一按内容检查是否为纯文本。若发现二进制文件，须排除后重新检查，全部通过方可提交。
 * 提交信息使用规范前缀（`feat:` / `fix:` / `refactor:` / `test:` / `chore:`），方便本地试玩排查与回滚。
 
 

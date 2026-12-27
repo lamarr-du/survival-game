@@ -1,13 +1,16 @@
 extends CharacterBody3D
 ## 第一人称玩家控制器（Slice 1 + Slice 2 + Slice 3）
 ## 负责 WASD 移动、重力与跳跃、鼠标平滑视角、Esc 释放鼠标、准星 Layer 3 射线检测、
-## 装备切换（Q/滚轮）与 6 套灰盒手持模型（含火把无阴影暖光）、E 键功能台/木门交互及模态面板暂停。
+## 装备切换（Q/滚轮）与 6 套第一人称手持模型（含火把无阴影暖光）、E 键功能台/木门交互及模态面板暂停。
 
 const Config = preload("res://scripts/core/game_config.gd")
 const SurvivalStatsScript = preload("res://scripts/player/survival_stats.gd")
 
-const HAND_REST_POS: Vector3 = Vector3(0.35, -0.31, -0.50)
-const HAND_REST_ROT_DEG: Vector3 = Vector3(-8.0, -16.0, 8.0)
+const P = preload("res://scripts/assets/palette_config.gd")
+const Equipment = preload("res://scripts/assets/equipment.gd")
+const Flame = preload("res://scripts/assets/flame.gd")
+const HAND_REST_POS: Vector3 = Vector3(0.421, -0.282, -0.53)
+const HAND_REST_ROT_DEG: Vector3 = Vector3(-4.0, -13.0, -10.0)
 const MAX_STATION_INTERACT_DIST: float = 3.4
 
 var _head_pivot: Node3D
@@ -19,7 +22,6 @@ var _hand_pivot: Node3D
 var _active_tool_visual: Node3D
 var _tool_visuals: Dictionary = {}
 var _torch_light: OmniLight3D
-var _torch_flame_mesh: MeshInstance3D
 var _survival_stats: SurvivalStatsScript
 var _shelter_manager: Node3D
 var _day_night_cycle: Node
@@ -162,164 +164,26 @@ func _build_all_tool_viewmodels() -> void:
 	_camera.add_child(_hand_pivot)
 
 	_tool_visuals.clear()
-	_tool_visuals["rusty_hatchet"] = _build_rusty_hatchet_mesh()
-	_tool_visuals["stone_axe"] = _build_stone_axe_mesh()
-	_tool_visuals["iron_axe"] = _build_iron_axe_mesh()
-	_tool_visuals["wooden_spear"] = _build_wooden_spear_mesh()
-	_tool_visuals["torch"] = _build_torch_mesh()
-	_tool_visuals["iron_dagger"] = _build_iron_dagger_mesh()
-
-	for key: Variant in _tool_visuals.keys():
-		var model: Node3D = _tool_visuals[key] as Node3D
+	for id: String in Equipment.MODEL_NAMES:
+		var model := Equipment.make(id)
+		_tool_visuals[id] = model
 		model.visible = false
 		_hand_pivot.add_child(model)
-
-
-func _build_rusty_hatchet_mesh() -> Node3D:
-	var root := Node3D.new()
-	root.name = "RustyHatchetMesh"
-
-	var handle_mat := _make_tool_mat(Color(0.42, 0.29, 0.17), 0.92)
-	var grip_mat := _make_tool_mat(Color(0.24, 0.16, 0.11), 0.95)
-	var rusty_iron_mat := _make_tool_mat(Color(0.42, 0.25, 0.18), 0.84, 0.40)
-	var blade_edge_mat := _make_tool_mat(Color(0.58, 0.52, 0.47), 0.65, 0.55)
-	var rust_spot_mat := _make_tool_mat(Color(0.54, 0.24, 0.11), 0.92)
-
-	_add_viewmodel_box(root, "HandleShaft", Vector3(0.040, 0.42, 0.048), Vector3(0.0, 0.0, 0.0), handle_mat)
-	_add_viewmodel_box(root, "HandleGrip", Vector3(0.046, 0.13, 0.054), Vector3(0.0, -0.14, 0.0), grip_mat)
-	_add_viewmodel_box(root, "AxeHeadBase", Vector3(0.052, 0.12, 0.16), Vector3(0.0, 0.16, -0.055), rusty_iron_mat)
-	_add_viewmodel_box(root, "AxePoll", Vector3(0.048, 0.095, 0.045), Vector3(0.0, 0.16, 0.04), rusty_iron_mat)
-	_add_viewmodel_box(root, "AxeBladeEdge", Vector3(0.022, 0.145, 0.065), Vector3(0.0, 0.155, -0.155), blade_edge_mat)
-	_add_viewmodel_box(root, "RustPatchLeft", Vector3(0.008, 0.065, 0.085), Vector3(-0.028, 0.165, -0.06), rust_spot_mat)
-	_add_viewmodel_box(root, "RustPatchRight", Vector3(0.008, 0.055, 0.075), Vector3(0.028, 0.15, -0.05), rust_spot_mat)
-	return root
-
-
-func _build_stone_axe_mesh() -> Node3D:
-	var root := Node3D.new()
-	root.name = "StoneAxeMesh"
-
-	var handle_mat := _make_tool_mat(Color(0.49, 0.35, 0.20), 0.90)
-	var lash_mat := _make_tool_mat(Color(0.62, 0.50, 0.34), 0.95)
-	var stone_mat := _make_tool_mat(Color(0.52, 0.53, 0.55), 0.92)
-	var stone_edge := _make_tool_mat(Color(0.66, 0.67, 0.69), 0.85)
-
-	_add_viewmodel_box(root, "HandleShaft", Vector3(0.044, 0.48, 0.050), Vector3(0.0, 0.02, 0.0), handle_mat)
-	_add_viewmodel_box(root, "LashingWrap", Vector3(0.060, 0.11, 0.085), Vector3(0.0, 0.19, -0.01), lash_mat)
-	_add_viewmodel_box(root, "StoneHead", Vector3(0.068, 0.135, 0.19), Vector3(0.0, 0.19, -0.07), stone_mat)
-	_add_viewmodel_box(root, "StoneEdge", Vector3(0.036, 0.155, 0.070), Vector3(0.0, 0.185, -0.175), stone_edge)
-	return root
-
-
-func _build_iron_axe_mesh() -> Node3D:
-	var root := Node3D.new()
-	root.name = "IronAxeMesh"
-
-	var handle_mat := _make_tool_mat(Color(0.35, 0.24, 0.15), 0.88)
-	var grip_mat := _make_tool_mat(Color(0.18, 0.14, 0.12), 0.94)
-	var iron_mat := _make_tool_mat(Color(0.36, 0.40, 0.45), 0.45, 0.78)
-	var edge_mat := _make_tool_mat(Color(0.76, 0.80, 0.85), 0.28, 0.88)
-
-	_add_viewmodel_box(root, "HandleShaft", Vector3(0.044, 0.52, 0.050), Vector3(0.0, 0.04, 0.0), handle_mat)
-	_add_viewmodel_box(root, "HandleGrip", Vector3(0.050, 0.15, 0.056), Vector3(0.0, -0.15, 0.0), grip_mat)
-	_add_viewmodel_box(root, "IronHead", Vector3(0.058, 0.145, 0.20), Vector3(0.0, 0.21, -0.07), iron_mat)
-	_add_viewmodel_box(root, "IronPoll", Vector3(0.054, 0.11, 0.055), Vector3(0.0, 0.21, 0.05), iron_mat)
-	_add_viewmodel_box(root, "IronBladeEdge", Vector3(0.020, 0.185, 0.080), Vector3(0.0, 0.205, -0.195), edge_mat)
-	return root
-
-
-func _build_wooden_spear_mesh() -> Node3D:
-	var root := Node3D.new()
-	root.name = "WoodenSpearMesh"
-
-	var pole_mat := _make_tool_mat(Color(0.50, 0.36, 0.21), 0.90)
-	var bind_mat := _make_tool_mat(Color(0.30, 0.21, 0.14), 0.95)
-	var tip_mat := _make_tool_mat(Color(0.58, 0.59, 0.60), 0.82)
-
-	# 前伸细长木杆 + 绑绳 + 尖石矛头
-	var pole := _add_viewmodel_box(root, "SpearShaft", Vector3(0.036, 0.036, 0.96), Vector3(-0.02, 0.02, -0.20), pole_mat)
-	pole.rotation_degrees = Vector3(6.0, 6.0, 0.0)
-	_add_viewmodel_box(root, "SpearBinding", Vector3(0.048, 0.048, 0.09), Vector3(-0.05, 0.06, -0.63), bind_mat)
-	var tip_base := _add_viewmodel_box(root, "SpearTipBase", Vector3(0.052, 0.028, 0.14), Vector3(-0.06, 0.075, -0.73), tip_mat)
-	tip_base.rotation_degrees = Vector3(6.0, 6.0, 0.0)
-	var tip_point := _add_viewmodel_box(root, "SpearTipPoint", Vector3(0.028, 0.018, 0.11), Vector3(-0.07, 0.086, -0.84), tip_mat)
-	tip_point.rotation_degrees = Vector3(6.0, 6.0, 0.0)
-	return root
-
-
-func _build_torch_mesh() -> Node3D:
-	var root := Node3D.new()
-	root.name = "TorchMesh"
-
-	var stick_mat := _make_tool_mat(Color(0.40, 0.27, 0.16), 0.93)
-	var wrap_mat := _make_tool_mat(Color(0.34, 0.22, 0.14), 0.95)
-	var flame_outer := StandardMaterial3D.new()
-	flame_outer.albedo_color = Color(1.0, 0.52, 0.16)
-	flame_outer.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	var flame_core := StandardMaterial3D.new()
-	flame_core.albedo_color = Color(1.0, 0.88, 0.36)
-	flame_core.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-
-	_add_viewmodel_box(root, "TorchStick", Vector3(0.044, 0.42, 0.044), Vector3(0.0, -0.02, 0.0), stick_mat)
-	_add_viewmodel_box(root, "TorchClothWrap", Vector3(0.064, 0.11, 0.064), Vector3(0.0, 0.19, 0.0), wrap_mat)
-	_torch_flame_mesh = _add_viewmodel_box(root, "TorchFlameOuter", Vector3(0.088, 0.14, 0.088), Vector3(0.0, 0.30, 0.0), flame_outer)
-	_add_viewmodel_box(root, "TorchFlameCore", Vector3(0.052, 0.10, 0.052), Vector3(0.0, 0.29, 0.0), flame_core)
-
-	# 手持暖色照明光（严格关闭阴影，保护 4GB 显存帧率，为 Slice 4 夜晚铺路）
+	var torch: Node3D = _tool_visuals["torch"]
+	Flame.add(torch, true)
 	_torch_light = OmniLight3D.new()
 	_torch_light.name = "TorchOmniLight"
-	_torch_light.light_color = Color(1.0, 0.68, 0.34)
-	_torch_light.light_energy = 1.35
+	_torch_light.light_color = P.LIGHT
 	_torch_light.omni_range = 9.0
 	_torch_light.omni_attenuation = 1.3
 	_torch_light.shadow_enabled = false
 	_torch_light.position = Vector3(0.0, 0.34, -0.06)
-	root.add_child(_torch_light)
-	return root
+	torch.add_child(_torch_light)
+	EventBus.lighting_changed.connect(_light_tool)
 
 
-func _build_iron_dagger_mesh() -> Node3D:
-	var root := Node3D.new()
-	root.name = "IronDaggerMesh"
-
-	var grip_mat := _make_tool_mat(Color(0.24, 0.16, 0.12), 0.94)
-	var guard_mat := _make_tool_mat(Color(0.32, 0.35, 0.39), 0.50, 0.72)
-	var blade_mat := _make_tool_mat(Color(0.76, 0.80, 0.86), 0.26, 0.90)
-
-	_add_viewmodel_box(root, "DaggerGrip", Vector3(0.036, 0.18, 0.042), Vector3(0.0, -0.08, 0.0), grip_mat)
-	_add_viewmodel_box(root, "DaggerGuard", Vector3(0.11, 0.028, 0.052), Vector3(0.0, 0.02, 0.0), guard_mat)
-	var blade := _add_viewmodel_box(root, "DaggerBlade", Vector3(0.018, 0.26, 0.056), Vector3(0.0, 0.155, -0.01), blade_mat)
-	blade.rotation_degrees = Vector3(-10.0, 0.0, 0.0)
-	var tip := _add_viewmodel_box(root, "DaggerTip", Vector3(0.014, 0.09, 0.034), Vector3(0.0, 0.305, -0.035), blade_mat)
-	tip.rotation_degrees = Vector3(-10.0, 0.0, 0.0)
-	return root
-
-
-func _make_tool_mat(col: Color, roughness_val: float, metallic_val: float = 0.0) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.roughness = roughness_val
-	mat.metallic = metallic_val
-	return mat
-
-
-func _add_viewmodel_box(
-	parent: Node3D,
-	part_name: String,
-	box_size: Vector3,
-	pos: Vector3,
-	mat: Material
-) -> MeshInstance3D:
-	var mesh_inst := MeshInstance3D.new()
-	mesh_inst.name = part_name
-	mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var box := BoxMesh.new()
-	box.size = box_size
-	mesh_inst.mesh = box
-	mesh_inst.material_override = mat
-	mesh_inst.position = pos
-	parent.add_child(mesh_inst)
-	return mesh_inst
+func _light_tool(night: float, dusk: float) -> void:
+	Equipment.light_level(night, dusk)
 
 
 func _on_equipped_item_changed(item_id: String) -> void:
@@ -340,6 +204,7 @@ func _apply_equipped_tool_visual(item_id: String) -> void:
 	if _interact_ray != null:
 		_interact_ray.target_position = Vector3(0.0, 0.0, -tool_range)
 	if _torch_light != null:
+		Equipment.torch_light(target_id == "torch")
 		_torch_light.visible = bool(tool_cfg.get("emits_light", false))
 
 
@@ -394,11 +259,12 @@ func apply_monster_damage(raw_dmg: int, attacker_name: String = "") -> void:
 		return
 	_trigger_camera_shake(0.24, 0.048)
 	if _survival_stats != null:
+		EventBus.sound_requested.emit("bite")
 		_survival_stats.apply_damage(float(raw_dmg), attacker_name)
 
 
 func _trigger_camera_shake(duration: float, intensity: float) -> void:
-	_camera_shake_duration = maxf(0.05, duration)
+	_camera_shake_duration = maxf(maxf(0.05, duration), _camera_shake_timer)
 	_camera_shake_timer = maxf(_camera_shake_timer, duration)
 	_camera_shake_intensity = maxf(_camera_shake_intensity, intensity)
 
@@ -409,7 +275,7 @@ func _update_camera_shake(delta: float) -> void:
 	if _camera_shake_timer > 0.0:
 		_camera_shake_timer = maxf(0.0, _camera_shake_timer - delta)
 		var falloff: float = _camera_shake_timer / maxf(0.01, _camera_shake_duration)
-		var amp: float = _camera_shake_intensity * falloff
+		var amp: float = _camera_shake_intensity * falloff * 0.55
 		_camera.position = Vector3(
 			_shake_rng.randf_range(-amp, amp),
 			_shake_rng.randf_range(-amp, amp),
@@ -602,7 +468,10 @@ func _update_hand_walk_bob(delta: float) -> void:
 		return
 	var horiz_speed: float = Vector2(velocity.x, velocity.z).length()
 	if is_on_floor() and horiz_speed > 0.4 and not _is_modal_open and not _is_game_over and not _is_victory_open:
+		var step := int(_walk_bob_time / PI)
 		_walk_bob_time += delta * (6.5 + horiz_speed * 0.7)
+		if step != int(_walk_bob_time / PI):
+			EventBus.sound_requested.emit("step")
 		var bob_x: float = cos(_walk_bob_time * 0.5) * 0.010
 		var bob_y: float = absf(sin(_walk_bob_time * 0.5)) * 0.014
 		_active_tool_visual.position = _active_tool_visual.position.lerp(Vector3(bob_x, -bob_y, 0.0), clampf(10.0 * delta, 0.0, 1.0))
@@ -615,9 +484,6 @@ func _update_torch_flicker(delta: float) -> void:
 		return
 	_torch_flicker_time += delta * 6.5
 	_torch_light.light_energy = 1.35 + sin(_torch_flicker_time) * 0.12 + sin(_torch_flicker_time * 2.1) * 0.06
-	if _torch_flame_mesh != null:
-		var sy: float = 1.0 + sin(_torch_flicker_time * 1.4) * 0.12
-		_torch_flame_mesh.scale = Vector3(1.0, sy, 1.0)
 
 
 func try_interact() -> bool:
@@ -645,6 +511,7 @@ func try_primary_action() -> bool:
 	var tool_id: String = String(tool_cfg.get("id", Config.DEFAULT_EQUIPPED_TOOL))
 	_swing_cooldown_timer = float(tool_cfg.get("cooldown", 0.45))
 	_play_tool_swing_animation(tool_id)
+	EventBus.sound_requested.emit("swing")
 
 	if _interact_ray != null:
 		_interact_ray.force_raycast_update()
@@ -653,9 +520,12 @@ func try_primary_action() -> bool:
 			if collider != null and collider.has_method("apply_hit"):
 				var info: Dictionary = collider.get_interact_info() if collider.has_method("get_interact_info") else {}
 				var kind: String = String(info.get("kind", "gatherable"))
+				var point := _interact_ray.get_collision_point()
+				var impact_kind := String(info.get("node_type", kind))
 				if kind == "enemy":
 					var atk_dmg: int = int(tool_cfg.get("attack_damage", 8))
 					if tool_id == "torch":
+						impact_kind = "repel"
 						collider.apply_hit(atk_dmg, global_position, Config.TORCH_KNOCKBACK_STRENGTH, Config.TORCH_STUN_DURATION)
 					else:
 						collider.apply_hit(atk_dmg, global_position, 0.0, 0.0)
@@ -666,7 +536,10 @@ func try_primary_action() -> bool:
 					var node_type: String = String(info.get("node_type", "tree"))
 					var mining_tier: int = int(tool_cfg.get("mining_tier", 0))
 					var gather_dmg: int = _get_gather_efficiency(tool_cfg, node_type)
-					collider.apply_hit(gather_dmg, global_position, mining_tier)
+					if not collider.apply_hit(gather_dmg, global_position, mining_tier):
+						impact_kind = "glance"
+				EventBus.impact.emit(impact_kind, point)
+				_trigger_camera_shake(0.105, 0.014)
 				_update_hover_target(true)
 	return true
 
@@ -694,7 +567,7 @@ func _play_tool_swing_animation(tool_id: String) -> void:
 	if tool_id == "wooden_spear":
 		# 长矛前刺动作
 		_swing_tween.tween_property(_hand_pivot, "position", HAND_REST_POS + Vector3(0.02, -0.01, 0.08), 0.06)
-		_swing_tween.tween_property(_hand_pivot, "position", HAND_REST_POS + Vector3(-0.04, 0.02, -0.22), 0.09)
+		_swing_tween.tween_property(_hand_pivot, "position", HAND_REST_POS + Vector3(-0.20, 0.08, -0.22), 0.09)
 		_swing_tween.parallel().tween_property(_hand_pivot, "rotation_degrees", HAND_REST_ROT_DEG + Vector3(-6.0, -4.0, 0.0), 0.09)
 		_swing_tween.tween_property(_hand_pivot, "position", HAND_REST_POS, 0.20)
 		_swing_tween.parallel().tween_property(_hand_pivot, "rotation_degrees", HAND_REST_ROT_DEG, 0.20)
@@ -702,15 +575,15 @@ func _play_tool_swing_animation(tool_id: String) -> void:
 		# 铁制短刀快速斜斩
 		_swing_tween.tween_property(_hand_pivot, "rotation_degrees", HAND_REST_ROT_DEG + Vector3(14.0, 22.0, -18.0), 0.04)
 		_swing_tween.tween_property(_hand_pivot, "rotation_degrees", HAND_REST_ROT_DEG + Vector3(-42.0, -38.0, 32.0), 0.08)
-		_swing_tween.parallel().tween_property(_hand_pivot, "position", HAND_REST_POS + Vector3(-0.11, -0.05, -0.10), 0.08)
+		_swing_tween.parallel().tween_property(_hand_pivot, "position", HAND_REST_POS + Vector3(-0.28, 0.05, -0.10), 0.08)
 		_swing_tween.tween_property(_hand_pivot, "rotation_degrees", HAND_REST_ROT_DEG, 0.16)
 		_swing_tween.parallel().tween_property(_hand_pivot, "position", HAND_REST_POS, 0.16)
 	else:
 		# 斧头与火把前劈挥击
 		_swing_tween.tween_property(_hand_pivot, "rotation_degrees", HAND_REST_ROT_DEG + Vector3(20.0, 8.0, -8.0), 0.06)
 		_swing_tween.parallel().tween_property(_hand_pivot, "position", HAND_REST_POS + Vector3(0.03, 0.04, 0.03), 0.06)
-		_swing_tween.tween_property(_hand_pivot, "rotation_degrees", HAND_REST_ROT_DEG + Vector3(-58.0, -24.0, 24.0), 0.10)
-		_swing_tween.parallel().tween_property(_hand_pivot, "position", HAND_REST_POS + Vector3(-0.08, -0.07, -0.11), 0.10)
+		_swing_tween.tween_property(_hand_pivot, "rotation_degrees", HAND_REST_ROT_DEG + Vector3(-40.0, 16.0, 38.0), 0.10)
+		_swing_tween.parallel().tween_property(_hand_pivot, "position", HAND_REST_POS + Vector3(-0.21, 0.085, -0.11), 0.10)
 		_swing_tween.tween_property(_hand_pivot, "rotation_degrees", HAND_REST_ROT_DEG, 0.20)
 		_swing_tween.parallel().tween_property(_hand_pivot, "position", HAND_REST_POS, 0.20)
 
@@ -776,7 +649,11 @@ func _process_indoor_repair(delta: float) -> void:
 
 	if _repair_hold_elapsed >= Config.SHELTER_REPAIR_HOLD_DURATION:
 		_repair_hold_elapsed -= Config.SHELTER_REPAIR_HOLD_DURATION
-		_shelter_manager.try_repair_once(_survival_stats, true)
+		if _shelter_manager.try_repair_once(_survival_stats, true):
+			var ray := _interact_ray if _interact_ray.is_colliding() else _repair_wall_ray
+			EventBus.impact.emit("repair", ray.get_collision_point() + ray.get_collision_normal() * 0.09)
+			if _swing_cooldown_timer <= 0.0:
+				_play_tool_swing_animation(_survival_stats.get_equipped_tool_id())
 		_update_hover_target(true)
 		if not bool(_shelter_manager.needs_repair()):
 			_reset_repair_state()

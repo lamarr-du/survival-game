@@ -5,6 +5,53 @@
 .godot/
 .nomedia
 
+# 本地参考图、试玩截图和其他临时资料
+/temp/
+/tmp/
+
+# 纯文本工程，忽略各目录下的二进制资源，保留脚本、着色器和文本资源
+# 图片、贴图与美术源文件
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.bmp
+*.ico
+*.tga
+*.tif
+*.tiff
+*.avif
+*.exr
+*.hdr
+*.dds
+*.ktx2
+*.psd
+
+# 模型、Godot 二进制场景与资源
+*.glb
+*.fbx
+*.blend
+*.blend[0-9]
+*.scn
+*.res
+
+# 音频、视频与字体
+*.wav
+*.ogg
+*.mp3
+*.flac
+*.m4a
+*.mp4
+*.webm
+*.mov
+*.avi
+*.ogv
+*.ttf
+*.otf
+*.woff
+*.woff2
+
 # 翻译自动生成文件（若后续加多语言）
 *.translation
 
@@ -19,10 +66,20 @@ export/
 *.exe
 *.x86_64
 *.wasm
+*.dll
+*.so
+*.dylib
+*.bin
+*.apk
+*.aab
+*.zip
+*.7z
+*.rar
+*.gz
+*.xz
 
 # 防止云端 Agent 把下载的 Godot 无头版二进制直接放进仓库根目录误提交
 Godot_v*/
-Godot_v*.zip
 Godot_v*.linux*
 godot_headless
 godot.linux*

@@ -1,0 +1,70 @@
+extends RefCounted
+
+# The keys are ordered from zenith to ground, then sunlight and ambient fill.
+const DAY := [Color("449dce"), Color("fff3c3"), Color("8ebbbc"), Color("ffe1a4"), Color("c9d3e9")]
+const DUSK := [Color("593b89"), Color("ffab62"), Color("df8071"), Color("ff843f"), Color("c594c4")]
+const NIGHT := [Color("111535"), Color("585582"), Color("333961"), Color("5982ee"), Color("6385ca")]
+
+const GRASS := [Color("437945"), Color("789743"), Color("a9af50")]
+const PATH := [Color("b37d4d"), Color("eab66b")]
+const NEEDLE := [Color("185745"), Color("366b42"), Color("386e56"), Color("264f44")]
+const TIPS := [Color("6b993d"), Color("99ac41"), Color("75a650"), Color("62934b")]
+const BARK := Color("744329")
+const STONE := [Color("ad9181"), Color("7e7070"), Color("b4a292"), Color("878183")]
+const ORE := Color("414151")
+const VEIN := Color("9bb7ce")
+const RUST := Color("bc6232")
+const BLOOM := [Color("fff5cf"), Color("ffb531"), Color("ff7841")]
+const LEAF := Color("6b9b38")
+const RIDGE := Color("507981")
+const PLANK := [Color("ac6c41"), Color("d38947"), Color("ac5e2e"), Color("a6a0a0")]
+const TRIM := Color("633828")
+const FLOOR_WOOD := Color("9d5d36")
+const TILE := [Color("9f4e2d"), Color("b9592d"), Color("93442a"), Color("44546b")]
+const IRON := Color("39323a")
+const BRASS := Color("efb651")
+const PAPER := Color("fbd796")
+const LIGHT := Color("ff9d49")
+const LAMP := Color("ffdb85")
+const FIRE := Color("ff681c")
+const ICE := Color("80edff")
+const RIM := Color("d7ffff")
+const RABBIT := Color("fff6de")
+const EAR := Color("ef9d8f")
+const CHICK := Color("ffca47")
+const COMB := Color("e84b26")
+const BEAK := Color("f19128")
+const EYE := Color("231c28")
+const COAT := [Color("825146"), Color("494455"), Color("372f40")]
+const FANG := Color("eedcca")
+const RED := Color("ff281b")
+const STEEL := Color("6a8199")
+const EDGE := Color("e4e4da")
+const HANDLE := Color("ad6636")
+const LEATHER := Color("532e25")
+const GLOVE := Color("8c4930")
+const CUFF := Color("346159")
+const FLASH := Color("ffcc8960")
+const HURT := Color("ff553a52")
+const WALL_HIT := Color("ff502929")
+
+# UI inks
+const PANEL := Color("11252cda")
+const SLATE := Color("182e34fb")
+const CARD := Color("284349ed")
+const BAR := Color("09191ecc")
+const LINE := Color("afdfce42")
+const SHADOW := Color("06181d73")
+const TEXT := Color("fff6de")
+const MUTE := Color("c0d2cd")
+const DIM := Color("a3bab7")
+const GOLD := Color("ffcd79")
+const MINT := Color("84e4be")
+const HEAL := Color("54ceac")
+const SKY := Color("8edaff")
+const ALERT := Color("ff9276")
+const HEALTH := Color("ed7360")
+const RISK := Color("512733ec")
+const ACTIVE := Color("207961")
+const SECONDARY := Color("385961")
+const VEIL := Color("07151bb0")

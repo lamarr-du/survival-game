@@ -1,5 +1,5 @@
 extends SceneTree
-## Slice 1 + Slice 2 + Slice 3 + Slice 4 + Slice 5 云端无头自动化冒烟测试脚本
+## Slice 1 + Slice 2 + Slice 3 + Slice 4 + Slice 5 + Slice 6 云端无头自动化冒烟测试脚本
 ## 运行方式：godot --headless --path . --script res://tests/smoke_test.gd
 
 const Config = preload("res://scripts/core/game_config.gd")
@@ -20,7 +20,7 @@ func _initialize() -> void:
 
 
 func _run_all_tests() -> void:
-	print("=== Slice 1 + Slice 2 + Slice 3 + Slice 4 + Slice 5 Headless Smoke Test Start ===")
+	print("=== Slice 1 + Slice 2 + Slice 3 + Slice 4 + Slice 5 + Slice 6 Headless Smoke Test Start ===")
 
 	# 1. 基础渲染配置与输入映射校验（Slice 1-5）
 	var render_method: String = String(ProjectSettings.get_setting("rendering/renderer/rendering_method", ""))
@@ -53,7 +53,7 @@ func _run_all_tests() -> void:
 			"输入映射未绑定按键事件: %s" % action_name
 		)
 
-	# 2. 校验 Autoload EventBus 已注册及 Slice 1-5 信号齐全
+	# 2. 校验 Autoload EventBus 已注册及 Slice 1-6 信号齐全
 	var event_bus: Node = root.get_node_or_null("EventBus")
 	_assert_true(event_bus != null, "Autoload EventBus 未加载")
 	if _failed:
@@ -86,6 +86,10 @@ func _run_all_tests() -> void:
 		"monster_killed",
 		"victory_triggered",
 		"endless_mode_entered",
+		"lighting_changed",
+		"impact",
+		"shield_contact",
+		"sound_requested",
 	]
 	for sig_name: String in required_signals:
 		_assert_true(event_bus.has_signal(sig_name), "EventBus 缺少信号: %s" % sig_name)
@@ -275,6 +279,8 @@ func _run_all_tests() -> void:
 	_assert_true(not barrier_body.get_collision_layer_value(Config.LAYER_WORLD), "ShieldBarrierBody 不应在 Layer 1 world")
 	_assert_true(barrier_body.get_collision_mask_value(Config.LAYER_ENEMY), "ShieldBarrierBody 应面向 Layer 5 enemy")
 	_assert_true(not barrier_body.get_collision_mask_value(Config.LAYER_PLAYER), "ShieldBarrierBody 绝不能阻挡 Layer 2 player")
+
+	_check_presentation(world_builder, shelter_shield, player)
 
 	# 8. 实测物理空间校验：门框可顺畅通行、玩家无阻挡穿越 4.5m 保护罩、Layer 5 野怪被 Layer 6 物理拦截（Slice 1 回归）
 	var doorway_blocked: bool = player.test_move(
@@ -1138,11 +1144,40 @@ func _run_all_tests() -> void:
 	_assert_true(player.is_game_over(), "触发失败后玩家控制器应进入锁定停止状态")
 
 	if _failed:
-		print("=== Slice 1 + Slice 2 + Slice 3 + Slice 4 + Slice 5 Headless Smoke Test FAILED ===")
+		print("=== Slice 1 + Slice 2 + Slice 3 + Slice 4 + Slice 5 + Slice 6 Headless Smoke Test FAILED ===")
 		quit(1)
 	else:
-		print("=== Slice 1 + Slice 2 + Slice 3 + Slice 4 + Slice 5 Headless Smoke Test PASSED (All assertions succeeded) ===")
+		print("=== Slice 1 + Slice 2 + Slice 3 + Slice 4 + Slice 5 + Slice 6 Headless Smoke Test PASSED (All assertions succeeded) ===")
 		quit(0)
+
+
+# Slice 6：检验程序化外观复用、地表与碰撞一致，以及无声卡时的内存音效。
+func _check_presentation(world: Node3D, shield: Node3D, player: CharacterBody3D) -> void:
+	var landscape: Script = load("res://scripts/assets/landscape.gd")
+	var bank: Script = load("res://scripts/assets/sound_bank.gd")
+	var ground: StaticBody3D = world.get_ground_body()
+	var surface := ground.get_node_or_null("GroundCollision") as CollisionShape3D
+	_assert_true(surface != null and surface.shape is HeightMapShape3D, "林地必须使用与网格同源的高度碰撞")
+	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
+	for xz: Vector2 in [Vector2(37, 11), Vector2(-36, 22), Vector2(5, -37), Vector2(-17, -36)]:
+		var p := Vector3(xz.x, 0.0, xz.y)
+		var ray := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 10, p + Vector3.DOWN * 10)
+		var hit := space.intersect_ray(ray)
+		_assert_true(hit.get("collider") == ground, "林地边缘未检测到地面 %s" % xz)
+		if not hit.is_empty():
+			var point: Vector3 = hit.position
+			_assert_true(absf(point.y - landscape.altitude(xz.x, xz.y)) < 0.015, "地表高度与碰撞不一致 %s" % xz)
+
+	var pine: ArrayMesh = landscape.pine(0)
+	_assert_true(pine == landscape.pine(0) and pine.get_surface_count() == 1, "松树应复用合并后的单表面网格")
+	_assert_true(shield.visual_mesh.material_override is ShaderMaterial, "保护罩应启用波纹着色器")
+	var hand: Node3D = player.get_hand_tool_pivot()
+	_assert_eq(hand.get_child_count(), 6, "第一人称应准备六种手持工具")
+	for key: String in bank.VOICES:
+		var audio: AudioStreamWAV = bank.clip(key)
+		_assert_true(not audio.data.is_empty() and audio == bank.clip(key), "内存合成音效缺失或没有复用 %s" % key)
+		_assert_true(audio.data.decode_s16(0) == 0 and audio.data.decode_s16(audio.data.size() - 2) == 0,
+			"音效首尾应平滑回到零点 %s" % key)
 
 
 func _on_safe_zone_changed(is_in_safe_zone: bool) -> void:

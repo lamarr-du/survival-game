@@ -8,7 +8,8 @@ const Config = preload("res://scripts/core/game_config.gd")
 
 const HIT_FLASH_DURATION: float = 0.09
 
-static var _shared_hit_flash_mat: StandardMaterial3D
+const G = preload("res://scripts/assets/geometry.gd")
+const P = preload("res://scripts/assets/palette_config.gd")
 
 var node_type: String = "tree"
 var display_name: String = "树木"
@@ -131,10 +132,12 @@ func _play_hit_feedback() -> void:
 	var visual: Node3D = _ensure_visual_root()
 	if _hit_tween != null and _hit_tween.is_valid():
 		_hit_tween.kill()
-	visual.scale = Vector3.ONE
+	var original: Vector3 = visual.get_meta("base_scale", visual.scale)
+	visual.set_meta("base_scale", original)
+	visual.scale = original
 	_hit_tween = create_tween()
-	_hit_tween.tween_property(visual, "scale", Vector3(1.08, 0.93, 1.08), 0.045)
-	_hit_tween.tween_property(visual, "scale", Vector3.ONE, 0.065)
+	_hit_tween.tween_property(visual, "scale", Vector3(1.018, 0.989, 1.018) * original, 0.045)
+	_hit_tween.tween_property(visual, "scale", original, 0.065)
 
 
 func _set_hit_flash(enabled: bool) -> void:
@@ -145,12 +148,7 @@ func _set_hit_flash(enabled: bool) -> void:
 
 
 static func _get_hit_flash_material() -> StandardMaterial3D:
-	if _shared_hit_flash_mat == null:
-		_shared_hit_flash_mat = StandardMaterial3D.new()
-		_shared_hit_flash_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.45)
-		_shared_hit_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_shared_hit_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	return _shared_hit_flash_mat
+	return G.flash("gather_flash", P.FLASH)
 
 
 func is_depleted() -> bool:
