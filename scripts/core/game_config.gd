@@ -24,11 +24,30 @@ const PLAYER_MOUSE_SENSITIVITY: float = 0.0022
 const PLAYER_PITCH_MIN_DEG: float = -80.0
 const PLAYER_PITCH_MAX_DEG: float = 80.0
 
-# --- Slice 1 初始天数与新手保护罩参数 ---
+# --- Slice 1/4 昼夜时长、初始天数与新手保护罩参数 ---
 const INITIAL_DAY: int = 1
+const INITIAL_HOUR: float = 6.0
 const INITIAL_DAY_PHASE_TEXT: String = "白天"
 const SHIELD_DURATION_DAYS: int = 3
 const SHIELD_RADIUS: float = 4.5
+# 每日 06:00 起算：白天 06:00-18:00 (180s)、黄昏 18:00-19:00 (30s)、夜晚 19:00-06:00 (120s)
+const DAY_DURATION_SEC: float = 180.0
+const DUSK_DURATION_SEC: float = 30.0
+const NIGHT_DURATION_SEC: float = 120.0
+const PHASE_DAY_START_HOUR: float = 6.0
+const PHASE_DUSK_START_HOUR: float = 18.0
+const PHASE_NIGHT_START_HOUR: float = 19.0
+const DAILY_REGEN_PROBABILITY: float = 0.35
+
+# --- Slice 4 屋内修补与火把击退配置 ---
+const SHELTER_REPAIR_HOLD_DURATION: float = 0.5
+const SHELTER_REPAIR_WOOD_COST: int = 1
+const SHELTER_REPAIR_WOOD_RESTORE: int = 25
+const SHELTER_REPAIR_STONE_COST: int = 1
+const SHELTER_REPAIR_STONE_RESTORE: int = 40
+const TORCH_KNOCKBACK_STRENGTH: float = 9.5
+const TORCH_KNOCKBACK_STEP: float = 0.85
+const TORCH_STUN_DURATION: float = 0.45
 
 # --- 灰盒林间空地参数 ---
 const WORLD_GROUND_SIZE: float = 80.0
@@ -73,7 +92,7 @@ const DEBUG_GRANT_SUPPLIES: Dictionary = {
 	"feather": 5,
 }
 
-# --- Slice 2/3 初始背包与物品命名 ---
+# --- Slice 2/3/4 初始背包与物品命名 ---
 const DEFAULT_EQUIPPED_TOOL: String = "rusty_hatchet"
 const INITIAL_INVENTORY: Dictionary = {
 	"water": 3,
@@ -85,6 +104,7 @@ const INITIAL_INVENTORY: Dictionary = {
 	"chicken_meat": 0,
 	"fur": 0,
 	"feather": 0,
+	"fang": 0,
 	"cooked_rabbit": 0,
 	"cooked_chicken": 0,
 }
@@ -99,6 +119,7 @@ const ITEM_NAMES: Dictionary = {
 	"chicken_meat": "鸡肉",
 	"fur": "毛皮",
 	"feather": "羽毛",
+	"fang": "兽牙",
 	"cooked_rabbit": "烤兔肉",
 	"cooked_chicken": "烤鸡肉",
 }
@@ -244,25 +265,46 @@ const DAY_ANIMALS: Dictionary = {
 	},
 }
 
-# --- 后续切片占位配置：夜间敌对野怪（Slice 4/5 启用） ---
+# --- 夜间敌对野怪配置（Slice 4 启用 Lv1/Lv2，Lv3 留待 Slice 5 第 7 晚兽潮） ---
+const NIGHT_MONSTER_SPAWN_MIN_DIST: float = 18.0
+const NIGHT_MONSTER_SPAWN_MAX_DIST: float = 26.0
+
 const NIGHT_MONSTERS: Dictionary = {
 	1: {
 		"id": "wild_pup",
 		"name": "小野狗",
+		"display_name": "Lv1 小野狗",
 		"level": 1,
-		"attack": 8,
+		"max_health": 30,
+		"attack": 10,
+		"shelter_attack": 10,
+		"player_attack": 8,
+		"attack_cooldown": 1.4,
+		"move_speed": 4.2,
+		"scale": 1.0,
+		"drops": {"fang": 1, "fur": 1},
 	},
 	2: {
 		"id": "adult_wild_dog",
 		"name": "成年野狗",
+		"display_name": "Lv2 成年野狗",
 		"level": 2,
-		"attack": 15,
+		"max_health": 55,
+		"attack": 18,
+		"shelter_attack": 18,
+		"player_attack": 14,
+		"attack_cooldown": 1.2,
+		"move_speed": 4.8,
+		"scale": 1.35,
+		"drops": {"fang": 2, "fur": 1},
 	},
 	3: {
 		"id": "frenzied_dog_leader",
 		"name": "狂暴野狗头领",
+		"display_name": "Lv3 狂暴野狗头领",
 		"level": 3,
 		"attack": 24,
+		"shelter_attack": 24,
 	},
 }
 
@@ -446,6 +488,22 @@ static func get_day_animal_config(level: int) -> Dictionary:
 	if DAY_ANIMALS.has(level):
 		return DAY_ANIMALS[level]
 	return DAY_ANIMALS[1]
+
+
+static func get_night_monster_config(level: int) -> Dictionary:
+	if NIGHT_MONSTERS.has(level):
+		return NIGHT_MONSTERS[level]
+	return NIGHT_MONSTERS[1]
+
+
+static func get_phase_display_name(phase: String) -> String:
+	match phase:
+		"dusk":
+			return "黄昏"
+		"night":
+			return "夜晚"
+		_:
+			return "白天"
 
 
 static func get_cooking_recipe(recipe_id: String) -> Dictionary:

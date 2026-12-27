@@ -1,5 +1,5 @@
 extends SceneTree
-## Slice 1 + Slice 2 + Slice 3 云端无头自动化冒烟测试脚本
+## Slice 1 + Slice 2 + Slice 3 + Slice 4 云端无头自动化冒烟测试脚本
 ## 运行方式：godot --headless --path . --script res://tests/smoke_test.gd
 
 const Config = preload("res://scripts/core/game_config.gd")
@@ -7,6 +7,9 @@ const Config = preload("res://scripts/core/game_config.gd")
 var _failed: bool = false
 var _safe_zone_events: Array[bool] = []
 var _toast_events: Array[String] = []
+var _shield_expired_count: int = 0
+var _shelter_damage_events: Array[Dictionary] = []
+var _game_over_reasons: Array[String] = []
 
 
 func _initialize() -> void:
@@ -14,9 +17,9 @@ func _initialize() -> void:
 
 
 func _run_all_tests() -> void:
-	print("=== Slice 1 + Slice 2 + Slice 3 Headless Smoke Test Start ===")
+	print("=== Slice 1 + Slice 2 + Slice 3 + Slice 4 Headless Smoke Test Start ===")
 
-	# 1. 基础渲染配置与输入映射校验（Slice 1 + Slice 2 + Slice 3）
+	# 1. 基础渲染配置与输入映射校验（Slice 1-4）
 	var render_method: String = String(ProjectSettings.get_setting("rendering/renderer/rendering_method", ""))
 	_assert_eq(render_method, "gl_compatibility", "rendering_method 必须锁定为 gl_compatibility")
 
@@ -35,6 +38,8 @@ func _run_all_tests() -> void:
 		"debug_grant_supplies",
 		"debug_drain_stats",
 		"debug_refill_stats",
+		"debug_next_phase",
+		"debug_jump_day4_dusk",
 	]
 	for action_name: String in required_actions:
 		_assert_true(InputMap.has_action(action_name), "缺少输入映射: %s" % action_name)
@@ -43,7 +48,7 @@ func _run_all_tests() -> void:
 			"输入映射未绑定按键事件: %s" % action_name
 		)
 
-	# 2. 校验 Autoload EventBus 已注册及 Slice 1-3 信号齐全
+	# 2. 校验 Autoload EventBus 已注册及 Slice 1-4 信号齐全
 	var event_bus: Node = root.get_node_or_null("EventBus")
 	_assert_true(event_bus != null, "Autoload EventBus 未加载")
 	if _failed:
@@ -61,6 +66,13 @@ func _run_all_tests() -> void:
 		"equipped_item_changed",
 		"station_interacted",
 		"ui_modal_toggled",
+		"time_updated",
+		"phase_changed",
+		"day_started",
+		"shield_expired",
+		"shelter_damaged",
+		"shelter_repaired",
+		"game_over_triggered",
 	]
 	for sig_name: String in required_signals:
 		_assert_true(event_bus.has_signal(sig_name), "EventBus 缺少信号: %s" % sig_name)
@@ -68,8 +80,10 @@ func _run_all_tests() -> void:
 	# Autoload 就绪后再动态加载依赖 EventBus 的脚本，避免 SceneTree 编译阶段提前触发解析
 	var gatherable_script: Script = load("res://scripts/world/gatherable_node.gd") as Script
 	var day_animal_script: Script = load("res://scripts/entities/day_animal.gd") as Script
+	var night_monster_script: Script = load("res://scripts/entities/night_monster.gd") as Script
 	_assert_true(gatherable_script != null, "无法加载 gatherable_node.gd")
 	_assert_true(day_animal_script != null, "无法加载 day_animal.gd")
+	_assert_true(night_monster_script != null, "无法加载 night_monster.gd")
 
 	# 3. 实例化主场景 res://scenes/main.tscn
 	var packed: PackedScene = load("res://scenes/main.tscn") as PackedScene
@@ -84,6 +98,7 @@ func _run_all_tests() -> void:
 
 	# 4. 校验核心节点存在（在物理推进前先检查初始满值生理数据）
 	var world_builder: Node3D = main_scene.get_node_or_null("WorldBuilder") as Node3D
+	var day_night_cycle: Node = main_scene.get_node_or_null("DayNightCycle")
 	var shelter_manager: Node3D = main_scene.get_node_or_null("ShelterManager") as Node3D
 	var shelter_shield: Node3D = main_scene.get_node_or_null("ShelterShield") as Node3D
 	var player: CharacterBody3D = main_scene.get_node_or_null("Player") as CharacterBody3D
@@ -91,6 +106,7 @@ func _run_all_tests() -> void:
 	var hud: CanvasLayer = main_scene.get_node_or_null("HUD") as CanvasLayer
 
 	_assert_true(world_builder != null, "缺少 WorldBuilder 节点")
+	_assert_true(day_night_cycle != null, "缺少 DayNightCycle 节点")
 	_assert_true(shelter_manager != null, "缺少 ShelterManager 节点")
 	_assert_true(shelter_shield != null, "缺少 ShelterShield 节点")
 	_assert_true(player != null, "缺少 Player 节点")
@@ -136,12 +152,13 @@ func _run_all_tests() -> void:
 	)
 	_assert_true(player.get_camera() != null, "Player 缺少 Camera3D")
 
-	# 校验准星射线与手部生锈手斧灰盒（Slice 2 回归）
+	# 校验准星射线与手部生锈手斧灰盒（Slice 2 + Slice 4 回归）
 	var interact_ray: RayCast3D = player.get_interact_ray()
 	_assert_true(interact_ray != null, "Player 缺少 InteractRay")
 	if interact_ray != null:
 		_assert_true(is_equal_approx(interact_ray.target_position.z, -3.0), "InteractRay 射程应为 3.0m")
 		_assert_true(interact_ray.get_collision_mask_value(Config.LAYER_INTERACTABLE), "InteractRay 必须检测 Layer 3 interactable")
+		_assert_true(interact_ray.get_collision_mask_value(Config.LAYER_ENEMY), "Slice 4 InteractRay 必须同时检测 Layer 5 enemy")
 		_assert_true(not interact_ray.get_collision_mask_value(Config.LAYER_WORLD), "InteractRay 不应检测 Layer 1 world")
 	var hand_pivot: Node3D = player.get_hand_tool_pivot()
 	_assert_true(hand_pivot != null and hand_pivot.get_node_or_null("RustyHatchetMesh") != null, "Player 相机下方缺少生锈手斧灰盒模型")
@@ -667,11 +684,276 @@ func _run_all_tests() -> void:
 	hud.close_modal()
 	_assert_true(not hud.is_modal_open() and not player.is_modal_open(), "关闭模态面板后玩家应恢复操作状态")
 
+	# ==========================================================================
+	# 19. Slice 4：校验 DayNightCycle 昼夜推进、光照雾效参数与第 1-3 天保护罩保持激活
+	# ==========================================================================
+	event_bus.shield_expired.connect(_on_shield_expired)
+	event_bus.shelter_damaged.connect(_on_shelter_damaged)
+	event_bus.game_over_triggered.connect(_on_game_over_triggered)
+	_shield_expired_count = 0
+	_shelter_damage_events.clear()
+	_game_over_reasons.clear()
+
+	_assert_eq(day_night_cycle.get_current_day(), 1, "初始天数应为第 1 天")
+	_assert_eq(day_night_cycle.get_current_phase(), "day", "初始时段应为 day")
+	_assert_true(shelter_shield.is_shield_active, "第 1 天保护罩应处于激活状态")
+	_assert_true(not shelter_shield.barrier_shape.disabled, "第 1 天 Layer 6 保护罩碰撞体应开启")
+
+	# 推进 Day 1：day -> dusk -> night -> Day 2 day
+	day_night_cycle.advance_to_next_phase()
+	_assert_eq(day_night_cycle.get_current_phase(), "dusk", "推进一次后应进入黄昏 dusk")
+	_assert_true(hud.get_day_label_text().contains("黄昏"), "黄昏时 HUD 标题应显示黄昏")
+
+	day_night_cycle.advance_to_next_phase()
+	_assert_eq(day_night_cycle.get_current_phase(), "night", "再次推进应进入夜晚 night")
+	_assert_true(hud.get_day_label_text().contains("夜晚"), "夜晚时 HUD 标题应显示夜晚")
+
+	if world_env != null and world_env.environment != null:
+		var night_env: Environment = world_env.environment
+		_assert_true(night_env.fog_depth_end >= 10.0 and night_env.fog_depth_end <= 15.0, "夜晚深度雾能见度应收缩至 10m-14m 区间")
+		_assert_true(not night_env.volumetric_fog_enabled, "夜晚禁止开启 Volumetric Fog")
+		_assert_true(not night_env.sdfgi_enabled, "夜晚禁止开启 SDFGI")
+		_assert_true(not night_env.ssao_enabled, "夜晚禁止开启 SSAO")
+
+	# Day 1 夜晚刷新 Lv1 小野狗（Layer 5 enemy）且保护罩仍激活
+	var d1_monsters: Array = world_builder.get_night_monsters()
+	_assert_true(d1_monsters.size() >= 2, "Day 1 夜晚应生成 Lv1 小野狗")
+	for m_var: Variant in d1_monsters:
+		var m: CharacterBody3D = m_var as CharacterBody3D
+		_assert_true(is_instance_of(m, night_monster_script), "夜间野怪应为 NightMonster 实例")
+		_assert_true(m.get_collision_layer_value(Config.LAYER_ENEMY), "夜间野怪必须开启 Layer 5 enemy")
+		_assert_true(m.get_collision_mask_value(Config.LAYER_SHIELD_BARRIER), "夜间野怪必须与 Layer 6 shield_barrier 碰撞")
+		_assert_eq(m.display_name, "Lv1 小野狗", "Day 1 夜间野怪应为 Lv1 小野狗")
+	_assert_true(shelter_shield.is_shield_active, "Day 1 夜晚保护罩应保持激活")
+
+	# 推进到 Day 2 清晨：天数递增，野怪进入撤离并可完整清理
+	day_night_cycle.advance_to_next_phase()
+	_assert_eq(day_night_cycle.get_current_day(), 2, "夜晚结束后应递增至第 2 天")
+	_assert_eq(day_night_cycle.get_current_phase(), "day", "次日清晨应恢复为 day")
+	for m_var: Variant in d1_monsters:
+		var m: CharacterBody3D = m_var as CharacterBody3D
+		if is_instance_valid(m):
+			_assert_true(m.is_retreating(), "天亮后存活夜间野怪应切换至撤离状态")
+			for _step: int in range(6):
+				if is_instance_valid(m) and not m.is_dead():
+					m._physics_process(0.5)
+	await process_frame
+	_assert_eq(world_builder.get_night_monsters().size(), 0, "天亮撤离完成后夜间野怪应全部清理释放")
+
+	# 推进到 Day 3（保护罩最后 1 天仍有效）
+	day_night_cycle.jump_to_day_hour(3, 19.5)
+	_assert_eq(day_night_cycle.get_current_day(), 3, "应跳转至第 3 天")
+	_assert_true(shelter_shield.is_shield_active, "第 3 天保护罩仍应有效")
+	_assert_true(not shelter_shield.barrier_shape.disabled, "第 3 天 Layer 6 碰撞体仍应开启")
+	_assert_eq(_shield_expired_count, 0, "第 3 天结束前不应提前触发 shield_expired")
+
+	# ==========================================================================
+	# 20. Slice 4：校验进入第 4 天保护罩永久消散、Layer 6 禁用与 Layer 4 室内安全区保留
+	# ==========================================================================
+	day_night_cycle.jump_to_day_hour(4, 18.5)
+	await _step_physics_frames(2)
+	_assert_eq(day_night_cycle.get_current_day(), 4, "F11 逻辑应直达第 4 天")
+	_assert_eq(day_night_cycle.get_current_phase(), "dusk", "第 4 天 18:30 应处于黄昏 dusk")
+	_assert_true(not shelter_shield.is_shield_active, "第 4 天保护罩必须永久消散")
+	_assert_true(shelter_shield.barrier_shape.disabled, "第 4 天 Layer 6 护盾碰撞体必须禁用 (disabled == true)")
+	_assert_true(not shelter_shield.barrier_body.get_collision_layer_value(Config.LAYER_SHIELD_BARRIER), "第 4 天 Layer 6 碰撞层应关闭")
+	_assert_eq(_shield_expired_count, 1, "进入第 4 天应准确发射 1 次 EventBus.shield_expired")
+	_assert_eq(hud.get_shield_label_text(), "保护罩：已消散", "护盾消散后 HUD 应更新为 保护罩：已消散")
+
+	# 验证 Layer 4 室内安全区仍保留并区分室内/室外，且 Layer 5 野怪不再被 Layer 6 阻挡
+	player.global_position = Vector3(0.0, 0.05, 0.0)
+	await _step_physics_frames(3)
+	_assert_true(shelter_shield.is_player_in_safe_zone(), "护盾消散后玩家在庇护所室内仍应判定为安全区")
+	_assert_eq(hud.get_safe_zone_label_text(), "安全区：庇护所室内", "护盾消散后室内提示应为 安全区：庇护所室内")
+
+	var dummy_enemy_d4 := CharacterBody3D.new()
+	dummy_enemy_d4.collision_layer = 0
+	dummy_enemy_d4.collision_mask = 0
+	dummy_enemy_d4.set_collision_layer_value(Config.LAYER_ENEMY, true)
+	dummy_enemy_d4.set_collision_mask_value(Config.LAYER_WORLD, true)
+	dummy_enemy_d4.set_collision_mask_value(Config.LAYER_SHIELD_BARRIER, true)
+	var enemy_col_d4 := CollisionShape3D.new()
+	var enemy_shape_d4 := CapsuleShape3D.new()
+	enemy_shape_d4.radius = 0.35
+	enemy_shape_d4.height = 1.0
+	enemy_col_d4.shape = enemy_shape_d4
+	dummy_enemy_d4.add_child(enemy_col_d4)
+	main_scene.add_child(dummy_enemy_d4)
+	await _step_physics_frames(2)
+	var enemy_blocked_after_expiry: bool = dummy_enemy_d4.test_move(
+		Transform3D(Basis.IDENTITY, Vector3(0.0, 0.8, -7.8)),
+		Vector3(0.0, 0.0, 2.2)
+	)
+	_assert_true(not enemy_blocked_after_expiry, "第 4 天护盾消散后 Layer 5 野怪应能穿过原保护罩边界")
+	dummy_enemy_d4.queue_free()
+
+	# 清理第 3 晚撤离中残留野怪
+	for m_var: Variant in world_builder.get_night_monsters():
+		var m: CharacterBody3D = m_var as CharacterBody3D
+		if is_instance_valid(m):
+			for _step: int in range(6):
+				if is_instance_valid(m) and not m.is_dead():
+					m._physics_process(0.5)
+	await process_frame
+
+	# ==========================================================================
+	# 21. Slice 4：校验 Day 5 夜晚刷新 Lv2 成年野狗与次日清晨清理（含实秒推进校验）
+	# ==========================================================================
+	day_night_cycle.jump_to_day_hour(5, 19.2)
+	var d5_monsters: Array = world_builder.get_night_monsters()
+	var found_lv1_dog: bool = false
+	var found_lv2_dog: bool = false
+	for m_var: Variant in d5_monsters:
+		var m: CharacterBody3D = m_var as CharacterBody3D
+		if m.monster_level == 1 and m.display_name == "Lv1 小野狗":
+			found_lv1_dog = true
+		elif m.monster_level == 2 and m.display_name == "Lv2 成年野狗":
+			found_lv2_dog = true
+	_assert_true(found_lv1_dog, "Day 5 夜晚应刷新 Lv1 小野狗")
+	_assert_true(found_lv2_dog, "Day 5 夜晚应混合刷新 Lv2 成年野狗")
+
+	# 用真实秒数推进过夜进入 Day 6 清晨，验证实秒计时推进与野怪撤离清理
+	day_night_cycle.advance_real_seconds(Config.NIGHT_DURATION_SEC + 1.0)
+	_assert_eq(day_night_cycle.get_current_day(), 6, "实秒推进过夜后应递增至第 6 天")
+	_assert_eq(day_night_cycle.get_current_phase(), "day", "Day 6 清晨应恢复为 day")
+	for m_var: Variant in d5_monsters:
+		var m: CharacterBody3D = m_var as CharacterBody3D
+		if is_instance_valid(m):
+			_assert_true(m.is_retreating(), "Day 6 清晨到来后 Day 5 夜间野怪应进入撤离状态")
+			for _step: int in range(6):
+				if is_instance_valid(m) and not m.is_dead():
+					m._physics_process(0.5)
+	await process_frame
+	_assert_eq(world_builder.get_night_monsters().size(), 0, "Day 6 清晨撤离结束后所有夜间野怪应被清理")
+
+	# ==========================================================================
+	# 22. Slice 4：校验庇护所破防公式 max(0, atk - def) 与木屋/石屋修补逻辑
+	# ==========================================================================
+	var lv1_dog_atk: int = int(Config.get_night_monster_config(1)["shelter_attack"])
+	var lv2_dog_atk: int = int(Config.get_night_monster_config(2)["shelter_attack"])
+	_assert_eq(lv1_dog_atk, 10, "Lv1 小野狗对庇护所攻击应为 10")
+	_assert_eq(lv2_dog_atk, 18, "Lv2 成年野狗对庇护所攻击应为 18")
+
+	# (a) Lv0 破旧的小木屋（防御 0）受 Lv1 小野狗（攻击 10）撞击 -> 扣 10 耐久
+	shelter_manager.build_shelter(0, player, true)
+	_shelter_damage_events.clear()
+	var dmg_lv0_vs_lv1: int = shelter_manager.apply_monster_attack(lv1_dog_atk, "Lv1 小野狗")
+	_assert_eq(dmg_lv0_vs_lv1, 10, "Lv0（防御 0）受 Lv1 小野狗（攻击 10）撞击应扣 10 耐久")
+	_assert_eq(shelter_manager.get_current_durability(), 90, "Lv0 扣血后当前耐久应为 90/100")
+	_assert_true(_shelter_damage_events.size() == 1 and not bool(_shelter_damage_events[-1]["blocked"]), "Lv0 破防受击时 blocked 应为 false")
+
+	# 校验受损后在屋内面向南墙/修补柱时显示 [按住 E] 修补庇护所 提示
+	player.global_position = Vector3(0.0, 0.05, 0.0)
+	player.rotation = Vector3(0.0, PI, 0.0)
+	await _step_physics_frames(3)
+	_assert_true(hud.is_hover_prompt_visible(), "庇护所受损时屋内面向墙体/修补柱应显示修补提示")
+	_assert_true(hud.get_hover_prompt_text().contains("[按住 E] 修补庇护所"), "屋内修补提示文案应包含 [按住 E] 修补庇护所")
+
+	# (b) Lv2 坚固的小木屋（防御 12）受 Lv1 小野狗（攻击 10）撞击 -> 扣 0 耐久且 blocked == true
+	shelter_manager.build_shelter(2, player, true)
+	_shelter_damage_events.clear()
+	var dmg_lv2_vs_lv1: int = shelter_manager.apply_monster_attack(lv1_dog_atk, "Lv1 小野狗")
+	_assert_eq(dmg_lv2_vs_lv1, 0, "Lv2（防御 12）受 Lv1 小野狗（攻击 10）撞击应为 0 伤害（未破防）")
+	_assert_eq(shelter_manager.get_current_durability(), 500, "未破防时 Lv2 耐久应保持 500")
+	_assert_true(_shelter_damage_events.size() == 1 and bool(_shelter_damage_events[-1]["blocked"]), "未破防时信号 blocked 必须为 true")
+	_assert_true(hud.get_last_toast_text().contains("未破防"), "未破防时 HUD 应弹出未破防反馈提示")
+
+	# (c) Lv2 坚固的小木屋（防御 12）受 Lv2 成年野狗（攻击 18）撞击 -> 扣 6 耐久
+	var dmg_lv2_vs_lv2: int = shelter_manager.apply_monster_attack(lv2_dog_atk, "Lv2 成年野狗")
+	_assert_eq(dmg_lv2_vs_lv2, 6, "Lv2（防御 12）受 Lv2 成年野狗（攻击 18）撞击应扣 6 耐久")
+	_assert_eq(shelter_manager.get_current_durability(), 494, "Lv2 受成年野狗攻击后耐久应为 494/500")
+	_assert_true(not bool(_shelter_damage_events[-1]["blocked"]), "破防扣血时 blocked 应为 false")
+
+	# 验证木屋修补（消耗木材 1 回复 +25 且不超过 max_durability）
+	shelter_manager.current_durability = 460
+	var wood_before_rep: int = stats.get_item_count("wood")
+	if wood_before_rep < 5:
+		stats.add_item("wood", 5)
+		wood_before_rep = stats.get_item_count("wood")
+	_assert_true(shelter_manager.try_repair_once(stats), "Lv2 木屋受损后修补应成功")
+	_assert_eq(stats.get_item_count("wood"), wood_before_rep - 1, "Lv2 木屋单次修补应消耗 1 木材")
+	_assert_eq(shelter_manager.get_current_durability(), 485, "Lv2 木屋修补后耐久应 +25（460 -> 485）")
+	_assert_true(shelter_manager.try_repair_once(stats), "Lv2 木屋第二次修补应成功")
+	_assert_eq(shelter_manager.get_current_durability(), 500, "修补后耐久不应超过上限 500")
+	_assert_true(not shelter_manager.try_repair_once(stats), "耐久已满时不应再消耗材料修补")
+
+	# (d) Lv3 普通的石屋（防御 22）受 Lv2 成年野狗（攻击 18）撞击 -> 扣 0 耐久且 blocked == true
+	shelter_manager.build_shelter(3, player, true)
+	_shelter_damage_events.clear()
+	var dmg_lv3_vs_lv2: int = shelter_manager.apply_monster_attack(lv2_dog_atk, "Lv2 成年野狗")
+	_assert_eq(dmg_lv3_vs_lv2, 0, "Lv3（防御 22）受 Lv2 成年野狗（攻击 18）撞击应为 0 伤害（未破防）")
+	_assert_eq(shelter_manager.get_current_durability(), 900, "未破防时 Lv3 石屋耐久应保持 900")
+	_assert_true(_shelter_damage_events.size() == 1 and bool(_shelter_damage_events[-1]["blocked"]), "Lv3 抵挡成年野狗时 blocked 必须为 true")
+
+	# 验证 Lv3 石屋修补（消耗石块 1 回复 +40 且不超过 max_durability）
+	shelter_manager.current_durability = 870
+	var stone_before_rep: int = stats.get_item_count("stone")
+	if stone_before_rep < 5:
+		stats.add_item("stone", 5)
+		stone_before_rep = stats.get_item_count("stone")
+	_assert_true(shelter_manager.try_repair_once(stats), "Lv3 石屋受损后修补应成功")
+	_assert_eq(stats.get_item_count("stone"), stone_before_rep - 1, "Lv3 石屋修补应消耗 1 石块")
+	_assert_eq(shelter_manager.get_current_durability(), 900, "Lv3 石屋修补后应封顶回满至 900")
+
+	# ==========================================================================
+	# 23. Slice 4：校验第一人称射线武器反击 Lv1 小野狗、火把击退位移与击杀掉落兽牙入包
+	# ==========================================================================
+	var test_dog: CharacterBody3D = world_builder.spawn_night_monster(1, Vector2(0.0, -14.0))
+	_assert_true(test_dog != null, "应能生成测试用 Lv1 小野狗")
+	if test_dog != null:
+		player.global_position = Vector3(0.0, 0.05, -12.1)
+		player.rotation = Vector3.ZERO
+		# 略微俯视瞄准地面高度的 Lv1 小野狗，实测 Layer 5 InteractRay 命中与火把挥击击退
+		var head_pivot: Node3D = player.get_node_or_null("HeadPivot") as Node3D
+		if head_pivot != null:
+			head_pivot.rotation.x = deg_to_rad(-28.0)
+		stats.equip_tool("torch")
+		player._swing_cooldown_timer = 0.0
+		await _step_physics_frames(2)
+
+		var dist_before_kb: float = Vector2(
+			test_dog.global_position.x - player.global_position.x,
+			test_dog.global_position.z - player.global_position.z
+		).length()
+		var hp_before_torch: int = test_dog.current_health
+		var swung_torch: bool = player.try_primary_action()
+		_assert_true(swung_torch, "装备火把时挥击应成功执行")
+		_assert_eq(test_dog.current_health, hp_before_torch - 8, "通过第一人称 Layer 5 射线挥击火把命中 Lv1 小野狗应造成 8 点伤害")
+		await _step_physics_frames(3)
+		var dist_after_kb: float = Vector2(
+			test_dog.global_position.x - player.global_position.x,
+			test_dog.global_position.z - player.global_position.z
+		).length()
+		_assert_true(
+			dist_after_kb > dist_before_kb + 0.35,
+			"火把命中夜间野怪应产生明显背离玩家的击退位移 (before=%.2f, after=%.2f)" % [dist_before_kb, dist_after_kb]
+		)
+
+		# 切换铁制短刀击败 Lv1 小野狗并验证掉落兽牙与 HUD 同步
+		var fang_before: int = stats.get_item_count("fang")
+		var dagger_dmg: int = int(Config.get_tool_config("iron_dagger")["attack_damage"])
+		stats.equip_tool("iron_dagger")
+		while not test_dog.is_dead():
+			test_dog.apply_hit(dagger_dmg, player.global_position, 0.0, 0.0)
+		_assert_true(test_dog.is_dead(), "Lv1 小野狗生命归零后应死亡")
+		_assert_eq(stats.get_item_count("fang"), fang_before + 1, "击杀 Lv1 小野狗后背包兽牙应 +1")
+		_assert_true(hud.get_resource_summary_text().contains("兽牙 %d" % (fang_before + 1)), "HUD 资源条应实时同步兽牙数量")
+		await process_frame
+		_assert_true(not is_instance_valid(test_dog), "被击杀的 Lv1 小野狗应从场景树释放")
+
+	# ==========================================================================
+	# 24. Slice 4：校验玩家生命归零触发失败弹窗并锁定操作
+	# ==========================================================================
+	stats.apply_damage(999.0, "Lv2 成年野狗")
+	_assert_eq(_game_over_reasons.size(), 1, "玩家生命归零应触发 EventBus.game_over_triggered")
+	_assert_true(hud.is_game_over_visible(), "触发失败后 HUD 应显示失败结算弹窗")
+	_assert_true(player.is_game_over(), "触发失败后玩家控制器应进入锁定停止状态")
+
 	if _failed:
-		print("=== Slice 1 + Slice 2 + Slice 3 Headless Smoke Test FAILED ===")
+		print("=== Slice 1 + Slice 2 + Slice 3 + Slice 4 Headless Smoke Test FAILED ===")
 		quit(1)
 	else:
-		print("=== Slice 1 + Slice 2 + Slice 3 Headless Smoke Test PASSED (All assertions succeeded) ===")
+		print("=== Slice 1 + Slice 2 + Slice 3 + Slice 4 Headless Smoke Test PASSED (All assertions succeeded) ===")
 		quit(0)
 
 
@@ -681,6 +963,24 @@ func _on_safe_zone_changed(is_in_safe_zone: bool) -> void:
 
 func _on_toast_requested(message: String, _tone: String) -> void:
 	_toast_events.append(message)
+
+
+func _on_shield_expired() -> void:
+	_shield_expired_count += 1
+
+
+func _on_shelter_damaged(raw_atk: int, actual_dmg: int, current_hp: int, max_hp: int, blocked: bool) -> void:
+	_shelter_damage_events.append({
+		"raw_atk": raw_atk,
+		"actual_dmg": actual_dmg,
+		"current_hp": current_hp,
+		"max_hp": max_hp,
+		"blocked": blocked,
+	})
+
+
+func _on_game_over_triggered(reason: String) -> void:
+	_game_over_reasons.append(reason)
 
 
 func _step_physics_frames(count: int) -> void:

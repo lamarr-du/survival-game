@@ -28,6 +28,21 @@ signal station_interacted(station_type: String)
 ## HUD 交互模态面板打开或关闭时触发，用于暂停/恢复第一人称视角控制。
 signal ui_modal_toggled(is_open: bool)
 
+# --- Slice 4：昼夜循环、保护罩消散、庇护所破防/修补与失败结算 ---
+## 昼夜时间推进时定期触发（phase: "day" / "dusk" / "night"）。
+signal time_updated(day: int, hour: float, phase: String)
+## 昼夜阶段切换（day -> dusk -> night -> day）时触发。
+signal phase_changed(day: int, new_phase: String)
+## 每日清晨 06:00 开始新一天时触发（驱动每日局部资源再生与 Day 4 护盾消散）。
+signal day_started(new_day: int)
+## 第 4 天清晨新手保护罩永久消散时触发。
+signal shield_expired()
+## 庇护所受到夜间野怪攻击并完成防御破防结算后触发。
+signal shelter_damaged(raw_atk: int, actual_dmg: int, current_hp: int, max_hp: int, blocked: bool)
+## 玩家在屋内按住 E 修补庇护所回复耐久时触发。
+signal shelter_repaired(repaired_amount: int, current_hp: int, max_hp: int)
+## 庇护所被摧毁或玩家生命值归零时触发。
+signal game_over_triggered(reason: String)
+
 # --- 后续切片信号预留位（按 AGENTS.md 路线按需启用） ---
-# Slice 4：昼夜阶段与天数推进、Day 4 保护罩消散、庇护所破防/未破防与屋内修补
 # Slice 5：区域聊天频道推送、存活人数变更、Day 7 通关与无尽模式切换
