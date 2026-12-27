@@ -24,6 +24,7 @@ var monster_level: int = 1
 var monster_id: String = "wild_pup"
 var monster_name: String = "小野狗"
 var display_name: String = "Lv1 小野狗"
+var is_boss: bool = false
 var max_health: int = 30
 var current_health: int = 30
 var shelter_attack: int = 10
@@ -48,6 +49,7 @@ var _retreat_timer: float = 0.0
 var _flash_timer: float = 0.0
 var _is_dead: bool = false
 var _is_game_over: bool = false
+var _is_victory_paused: bool = false
 var _hit_tween: Tween
 var _lunge_tween: Tween
 
@@ -56,16 +58,18 @@ var _shelter_ref: Node3D
 var _shield_ref: Node3D
 
 
-func configure(level: int, seed_value: int = 0) -> void:
+func configure(level: int, seed_value: int = 0, stat_multiplier: float = 1.0) -> void:
 	monster_level = level
+	var mult: float = maxf(1.0, stat_multiplier)
 	var cfg: Dictionary = Config.get_night_monster_config(level)
 	monster_id = String(cfg.get("id", "wild_pup"))
 	monster_name = String(cfg.get("name", "小野狗"))
 	display_name = String(cfg.get("display_name", "Lv%d %s" % [level, monster_name]))
-	max_health = int(cfg.get("max_health", 30))
+	is_boss = bool(cfg.get("is_boss", level >= 3))
+	max_health = int(roundf(float(cfg.get("max_health", 30)) * mult))
 	current_health = max_health
-	shelter_attack = int(cfg.get("shelter_attack", cfg.get("attack", 10)))
-	player_attack = int(cfg.get("player_attack", 8))
+	shelter_attack = int(roundf(float(cfg.get("shelter_attack", cfg.get("attack", 10))) * mult))
+	player_attack = int(roundf(float(cfg.get("player_attack", 8)) * mult))
 	attack_cooldown = float(cfg.get("attack_cooldown", 1.4))
 	move_speed = float(cfg.get("move_speed", 4.2))
 	body_scale = float(cfg.get("scale", 1.0))
@@ -83,6 +87,12 @@ func _ready() -> void:
 		EventBus.day_started.connect(_on_day_started)
 	if not EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
 		EventBus.game_over_triggered.connect(_on_game_over_triggered)
+	if not EventBus.victory_triggered.is_connected(_on_victory_triggered):
+		EventBus.victory_triggered.connect(_on_victory_triggered)
+	if not EventBus.endless_mode_entered.is_connected(_on_endless_mode_entered):
+		EventBus.endless_mode_entered.connect(_on_endless_mode_entered)
+	if is_boss:
+		EventBus.boss_hp_changed.emit(display_name, current_health, max_health, true)
 
 
 func _exit_tree() -> void:
@@ -90,6 +100,10 @@ func _exit_tree() -> void:
 		EventBus.day_started.disconnect(_on_day_started)
 	if EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
 		EventBus.game_over_triggered.disconnect(_on_game_over_triggered)
+	if EventBus.victory_triggered.is_connected(_on_victory_triggered):
+		EventBus.victory_triggered.disconnect(_on_victory_triggered)
+	if EventBus.endless_mode_entered.is_connected(_on_endless_mode_entered):
+		EventBus.endless_mode_entered.disconnect(_on_endless_mode_entered)
 
 
 func _configure_collision() -> void:
@@ -119,17 +133,24 @@ func _build_body() -> void:
 	_visual_root.scale = Vector3.ONE * body_scale
 	add_child(_visual_root)
 
-	var fur_primary_col: Color = Color(0.36, 0.31, 0.27) if monster_level == 1 else Color(0.16, 0.15, 0.18)
-	var fur_dark_col: Color = Color(0.24, 0.20, 0.18) if monster_level == 1 else Color(0.10, 0.09, 0.12)
+	var fur_primary_col: Color = Color(0.36, 0.31, 0.27)
+	var fur_dark_col: Color = Color(0.24, 0.20, 0.18)
+	if monster_level == 2:
+		fur_primary_col = Color(0.16, 0.15, 0.18)
+		fur_dark_col = Color(0.10, 0.09, 0.12)
+	elif monster_level >= 3:
+		# Lv3 狂暴野狗头领：深炭黑毛色 + 暗红背脊灰盒块
+		fur_primary_col = Color(0.08, 0.08, 0.10)
+		fur_dark_col = Color(0.05, 0.04, 0.06)
 	var fur_main := _make_mat(fur_primary_col, 0.92)
 	var fur_dark := _make_mat(fur_dark_col, 0.94)
 
 	# 暗红自发光小眼珠：在夜间暗雾中形成清晰微恐视觉锚点
 	var eye_mat := StandardMaterial3D.new()
-	eye_mat.albedo_color = Color(0.95, 0.14, 0.10)
+	eye_mat.albedo_color = Color(0.98, 0.14, 0.10)
 	eye_mat.emission_enabled = true
 	eye_mat.emission = Color(1.0, 0.12, 0.08)
-	eye_mat.emission_energy_multiplier = 2.6 if monster_level == 1 else 3.3
+	eye_mat.emission_energy_multiplier = 2.6 if monster_level == 1 else (3.3 if monster_level == 2 else 4.2)
 	eye_mat.roughness = 0.3
 
 	# 四足野狗躯干、胸肩、头部、吻部与尖耳（朝向 -Z）
@@ -141,8 +162,20 @@ func _build_body() -> void:
 	_add_box_part(_visual_root, "EarRight", Vector3(0.07, 0.15, 0.06), Vector3(0.10, 0.71, -0.40), fur_dark)
 	_add_box_part(_visual_root, "Tail", Vector3(0.09, 0.10, 0.30), Vector3(0.0, 0.48, 0.52), fur_dark)
 
+	# Lv3 狂暴野狗头领专属暗红背脊灰盒块，确保暗雾中一眼识别首领轮廓
+	if monster_level >= 3:
+		var ridge_mat := StandardMaterial3D.new()
+		ridge_mat.albedo_color = Color(0.48, 0.08, 0.08)
+		ridge_mat.emission_enabled = true
+		ridge_mat.emission = Color(0.55, 0.06, 0.05)
+		ridge_mat.emission_energy_multiplier = 0.85
+		ridge_mat.roughness = 0.72
+		_add_box_part(_visual_root, "BossRidgeFront", Vector3(0.13, 0.14, 0.22), Vector3(0.0, 0.65, -0.20), ridge_mat)
+		_add_box_part(_visual_root, "BossRidgeMid", Vector3(0.11, 0.13, 0.24), Vector3(0.0, 0.62, 0.04), ridge_mat)
+		_add_box_part(_visual_root, "BossRidgeBack", Vector3(0.09, 0.11, 0.20), Vector3(0.0, 0.59, 0.26), ridge_mat)
+
 	# 两颗暗红自发光眼珠（不投影，纯自发光）
-	var eye_size := Vector3(0.045, 0.042, 0.04) if monster_level == 1 else Vector3(0.055, 0.050, 0.045)
+	var eye_size := Vector3(0.045, 0.042, 0.04) if monster_level == 1 else (Vector3(0.055, 0.050, 0.045) if monster_level == 2 else Vector3(0.065, 0.058, 0.05))
 	var eye_l := _add_box_part(_visual_root, "EyeLeft", eye_size, Vector3(-0.085, 0.58, -0.57), eye_mat)
 	eye_l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var eye_r := _add_box_part(_visual_root, "EyeRight", eye_size, Vector3(0.085, 0.58, -0.57), eye_mat)
@@ -190,6 +223,14 @@ func _on_game_over_triggered(_reason: String) -> void:
 	_is_game_over = true
 
 
+func _on_victory_triggered(_stats_summary: Dictionary) -> void:
+	_is_victory_paused = true
+
+
+func _on_endless_mode_entered() -> void:
+	_is_victory_paused = false
+
+
 func begin_dawn_retreat() -> void:
 	if _is_dead:
 		return
@@ -198,7 +239,7 @@ func begin_dawn_retreat() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if _is_dead or _is_game_over:
+	if _is_dead or _is_game_over or _is_victory_paused:
 		return
 
 	if _flash_timer > 0.0:
@@ -340,6 +381,8 @@ func _process_dawn_retreat(delta: float) -> void:
 	if dist_center >= 32.0 or _retreat_timer >= 2.6:
 		_is_dead = true
 		collision_layer = 0
+		if is_boss:
+			EventBus.boss_hp_changed.emit(display_name, 0, max_health, false)
 		queue_free()
 
 
@@ -385,6 +428,9 @@ func apply_hit(
 		return false
 
 	current_health = maxi(0, current_health - damage)
+	if is_boss:
+		EventBus.boss_hp_changed.emit(display_name, current_health, max_health, current_health > 0)
+
 	if current_health <= 0:
 		_is_dead = true
 		collision_layer = 0
@@ -393,7 +439,10 @@ func apply_hit(
 		if _lunge_tween != null and _lunge_tween.is_valid():
 			_lunge_tween.kill()
 		_set_hit_flash(false)
+		EventBus.monster_killed.emit(monster_level, display_name, is_boss)
 		EventBus.items_gained.emit(drops.duplicate(), display_name)
+		if is_boss:
+			EventBus.toast_requested.emit("成功击败首领【%s】！" % display_name, "gain")
 		queue_free()
 		return true
 

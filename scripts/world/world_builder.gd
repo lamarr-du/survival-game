@@ -67,6 +67,18 @@ var _is_night_spawning_active: bool = false
 var _night_elapsed: float = 0.0
 var _monster_serial: int = 0
 
+var _is_endless_mode: bool = false
+var _is_victory_paused: bool = false
+var _tide_active: bool = false
+var _tide_day: int = 0
+var _tide_wave_index: int = 0
+var _tide_total_waves: int = 3
+var _tide_in_break: bool = false
+var _tide_break_timer: float = 0.0
+var _tide_wave_elapsed: float = 0.0
+var _tide_stat_multiplier: float = 1.0
+var _last_break_sec_sent: int = -1
+
 
 func _ready() -> void:
 	_occupied_positions.clear()
@@ -87,6 +99,10 @@ func _ready() -> void:
 		EventBus.phase_changed.connect(_on_phase_changed)
 	if not EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
 		EventBus.game_over_triggered.connect(_on_game_over_triggered)
+	if not EventBus.victory_triggered.is_connected(_on_victory_triggered):
+		EventBus.victory_triggered.connect(_on_victory_triggered)
+	if not EventBus.endless_mode_entered.is_connected(_on_endless_mode_entered):
+		EventBus.endless_mode_entered.connect(_on_endless_mode_entered)
 
 
 func _exit_tree() -> void:
@@ -96,11 +112,24 @@ func _exit_tree() -> void:
 		EventBus.phase_changed.disconnect(_on_phase_changed)
 	if EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
 		EventBus.game_over_triggered.disconnect(_on_game_over_triggered)
+	if EventBus.victory_triggered.is_connected(_on_victory_triggered):
+		EventBus.victory_triggered.disconnect(_on_victory_triggered)
+	if EventBus.endless_mode_entered.is_connected(_on_endless_mode_entered):
+		EventBus.endless_mode_entered.disconnect(_on_endless_mode_entered)
 
 
 func _on_game_over_triggered(_reason: String) -> void:
-	_is_night_spawning_active = false
-	_pending_night_spawns.clear()
+	_stop_night_spawning()
+
+
+func _on_victory_triggered(_stats_summary: Dictionary) -> void:
+	_is_victory_paused = true
+	_stop_night_spawning()
+
+
+func _on_endless_mode_entered() -> void:
+	_is_endless_mode = true
+	_is_victory_paused = false
 
 
 func _init_shared_materials() -> void:
@@ -647,41 +676,161 @@ func _create_day_animal(level: int, node_name: String, pos_xz: Vector2, seed_val
 
 
 # ==============================================================================
-# Slice 4：每日 06:00 局部资源/动物再生与夜间野怪刷新波次
+# Slice 4 + Slice 5：每日 06:00 局部资源再生、普通夜间刷怪与第 7 晚/无尽三波兽潮调度
 # ==============================================================================
 func _process(delta: float) -> void:
+	if _is_victory_paused:
+		return
+	if _tide_active:
+		_process_beast_tide(delta)
+		return
 	if not _is_night_spawning_active or _pending_night_spawns.is_empty():
 		return
 	_night_elapsed += delta
 	var remaining: Array[Dictionary] = []
 	for entry: Dictionary in _pending_night_spawns:
 		if _night_elapsed >= float(entry.get("delay", 0.0)):
-			spawn_night_monster(int(entry.get("level", 1)), entry.get("pos", Vector2.ZERO) as Vector2)
+			spawn_night_monster(
+				int(entry.get("level", 1)),
+				entry.get("pos", Vector2.ZERO) as Vector2,
+				float(entry.get("mult", 1.0))
+			)
 		else:
 			remaining.append(entry)
 	_pending_night_spawns = remaining
 
 
-func _on_day_started(new_day: int) -> void:
+func _stop_night_spawning() -> void:
 	_is_night_spawning_active = false
 	_pending_night_spawns.clear()
 	_night_elapsed = 0.0
+	if _tide_active or _tide_in_break:
+		_tide_active = false
+		_tide_in_break = false
+		_tide_break_timer = 0.0
+		_tide_wave_elapsed = 0.0
+		_last_break_sec_sent = -1
+		EventBus.beast_tide_break_updated.emit(0.0, 0, 0, false)
+
+
+func _on_day_started(new_day: int) -> void:
+	_stop_night_spawning()
+	EventBus.boss_hp_changed.emit("", 0, 0, false)
 	if new_day > Config.INITIAL_DAY:
 		_regenerate_daily_resources(new_day)
 
 
 func _on_phase_changed(day: int, new_phase: String) -> void:
 	if new_phase == "night":
-		_schedule_night_monster_wave(day)
+		if Config.is_beast_tide_day(day, _is_endless_mode):
+			_start_beast_tide(day)
+		else:
+			_schedule_night_monster_wave(day)
 	else:
-		_is_night_spawning_active = false
-		_pending_night_spawns.clear()
-		_night_elapsed = 0.0
+		_stop_night_spawning()
+
+
+func _start_beast_tide(day: int) -> void:
+	_stop_night_spawning()
+	_tide_active = true
+	_tide_day = day
+	_tide_wave_index = 0
+	_tide_total_waves = Config.DAY7_BEAST_TIDE_WAVES.size()
+	_tide_in_break = false
+	_tide_break_timer = 0.0
+	_tide_wave_elapsed = 0.0
+	_tide_stat_multiplier = Config.get_endless_stat_multiplier(day)
+	_last_break_sec_sent = -1
+	_spawn_next_beast_tide_wave()
+
+
+func _process_beast_tide(delta: float) -> void:
+	if _tide_in_break:
+		_tide_break_timer = maxf(0.0, _tide_break_timer - delta)
+		var sec_left: int = int(ceilf(_tide_break_timer))
+		if sec_left != _last_break_sec_sent and _tide_break_timer > 0.0:
+			_last_break_sec_sent = sec_left
+			EventBus.beast_tide_break_updated.emit(_tide_break_timer, _tide_wave_index + 1, _tide_total_waves, true)
+		if _tide_break_timer <= 0.0:
+			_tide_in_break = false
+			_last_break_sec_sent = -1
+			EventBus.beast_tide_break_updated.emit(0.0, 0, 0, false)
+			_spawn_next_beast_tide_wave()
+		return
+
+	if _tide_wave_index < _tide_total_waves:
+		_tide_wave_elapsed += delta
+		var wave_cleared: bool = get_night_monsters().is_empty()
+		if wave_cleared or _tide_wave_elapsed >= Config.BEAST_TIDE_WAVE_TIMEOUT_SEC:
+			_tide_in_break = true
+			_tide_break_timer = Config.BEAST_TIDE_BREAK_DURATION_SEC
+			_last_break_sec_sent = int(ceilf(_tide_break_timer))
+			EventBus.beast_tide_break_updated.emit(_tide_break_timer, _tide_wave_index + 1, _tide_total_waves, true)
+
+
+## 供无头测试按步长推进兽潮计时与波次调度
+func advance_beast_tide_seconds(seconds: float) -> void:
+	var remaining: float = maxf(0.0, seconds)
+	while remaining > 0.001 and _tide_active:
+		var step: float = minf(1.0, remaining)
+		_process_beast_tide(step)
+		remaining -= step
+
+
+func _spawn_next_beast_tide_wave() -> void:
+	if _tide_wave_index >= _tide_total_waves:
+		return
+	_tide_wave_index += 1
+	_tide_wave_elapsed = 0.0
+
+	var wave_cfg: Dictionary = Config.DAY7_BEAST_TIDE_WAVES[_tide_wave_index - 1] as Dictionary
+	var raw_spawns: Array = wave_cfg.get("spawns", []) as Array
+	var has_boss: bool = bool(wave_cfg.get("has_boss", false))
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Config.WORLD_LAYOUT_SEED + _tide_day * 1301 + _tide_wave_index * 211 + _monster_serial * 17
+	var used_angles: Array[float] = []
+
+	# 优先确保 Boss（Lv3 狂暴野狗头领）必定生成，其余按同屏上限 8 只控制保证 4GB 独显流畅
+	var boss_levels: Array[int] = []
+	var normal_levels: Array[int] = []
+	for lv_var: Variant in raw_spawns:
+		var lv: int = int(lv_var)
+		if lv >= 3:
+			boss_levels.append(lv)
+		else:
+			normal_levels.append(lv)
+
+	var active_monsters: Array[NightMonsterScript] = get_night_monsters()
+	var current_active: int = active_monsters.size()
+	var max_allowed_before_boss: int = maxi(0, Config.BEAST_TIDE_MAX_CONCURRENT_ENEMIES - boss_levels.size())
+	if current_active > max_allowed_before_boss:
+		var need_remove: int = current_active - max_allowed_before_boss
+		for existing: NightMonsterScript in active_monsters:
+			if need_remove <= 0:
+				break
+			if not existing.is_boss and is_instance_valid(existing):
+				existing.queue_free()
+				need_remove -= 1
+				current_active -= 1
+
+	for lv: int in boss_levels:
+		var pos_xz: Vector2 = _pick_night_spawn_position(rng, used_angles)
+		spawn_night_monster(lv, pos_xz, _tide_stat_multiplier)
+		current_active += 1
+
+	for lv: int in normal_levels:
+		if current_active >= Config.BEAST_TIDE_MAX_CONCURRENT_ENEMIES:
+			break
+		var pos_xz: Vector2 = _pick_night_spawn_position(rng, used_angles)
+		spawn_night_monster(lv, pos_xz, _tide_stat_multiplier)
+		current_active += 1
+
+	EventBus.beast_tide_wave_started.emit(_tide_day, _tide_wave_index, _tide_total_waves, has_boss)
 
 
 func _schedule_night_monster_wave(day: int) -> void:
-	_pending_night_spawns.clear()
-	_night_elapsed = 0.0
+	_stop_night_spawning()
 	_is_night_spawning_active = true
 
 	var rng := RandomNumberGenerator.new()
@@ -700,10 +849,11 @@ func _schedule_night_monster_wave(day: int) -> void:
 		immediate_levels = [1, 1, 2]
 		delayed_levels = [1, 2]
 
+	var mult: float = Config.get_endless_stat_multiplier(day) if _is_endless_mode else 1.0
 	var used_angles: Array[float] = []
 	for lv: int in immediate_levels:
 		var pos_xz: Vector2 = _pick_night_spawn_position(rng, used_angles)
-		spawn_night_monster(lv, pos_xz)
+		spawn_night_monster(lv, pos_xz, mult)
 
 	var delay_cursor: float = 8.0
 	for lv: int in delayed_levels:
@@ -712,6 +862,7 @@ func _schedule_night_monster_wave(day: int) -> void:
 			"level": lv,
 			"pos": pos_xz,
 			"delay": delay_cursor,
+			"mult": mult,
 		})
 		delay_cursor += 5.0
 
@@ -733,17 +884,25 @@ func _pick_night_spawn_position(rng: RandomNumberGenerator, used_angles: Array[f
 	return Vector2(cos(best_angle) * dist, sin(best_angle) * dist)
 
 
-func spawn_night_monster(level: int, pos_xz: Vector2) -> NightMonsterScript:
+func spawn_night_monster(level: int, pos_xz: Vector2, stat_multiplier: float = 1.0) -> NightMonsterScript:
 	if _monsters_root == null:
 		return null
 	_monster_serial += 1
 	var monster: NightMonsterScript = NightMonsterScript.new()
-	var prefix: String = "WildPup" if level == 1 else "AdultWildDog"
+	var prefix: String = "WildPup" if level == 1 else ("AdultWildDog" if level == 2 else "FrenziedDogLeader")
 	monster.name = "%s_%03d" % [prefix, _monster_serial]
 	monster.position = Vector3(pos_xz.x, 0.08, pos_xz.y)
-	monster.configure(level, Config.WORLD_LAYOUT_SEED + _monster_serial * 73)
+	monster.configure(level, Config.WORLD_LAYOUT_SEED + _monster_serial * 73, stat_multiplier)
 	_monsters_root.add_child(monster)
 	return monster
+
+
+func is_beast_tide_active() -> bool:
+	return _tide_active
+
+
+func get_active_beast_tide_wave() -> int:
+	return _tide_wave_index
 
 
 func _regenerate_daily_resources(day_num: int) -> void:
@@ -924,7 +1083,7 @@ func get_night_monsters() -> Array[NightMonsterScript]:
 	if _monsters_root == null:
 		return result
 	for child: Node in _monsters_root.get_children():
-		if child is NightMonsterScript and not (child as NightMonsterScript).is_dead():
+		if child is NightMonsterScript and not child.is_queued_for_deletion() and not (child as NightMonsterScript).is_dead():
 			result.append(child as NightMonsterScript)
 	return result
 

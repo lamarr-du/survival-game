@@ -1,8 +1,8 @@
 extends Node3D
 ## 主场景装配脚本（薄场景、厚代码）
-## Slice 1 + Slice 2 + Slice 3 + Slice 4：按顺序挂载灰盒世界（资源/白天动物/夜间野怪）、
-## 昼夜循环光照雾效系统、Lv0–Lv3 庇护所（破防与修补）、前 3 天保护罩（Day 4 消散）、
-## 第一人称玩家、制作与烤肉系统及 HUD/交互面板/失败结算弹窗。
+## Slice 1–5：按顺序挂载灰盒世界（资源/白天动物/夜间野怪与兽潮）、昼夜与无尽循环、
+## Lv0–Lv3 庇护所（破防与修补）、前 3 天保护罩（Day 4 消散）、9527 号区域聊天频道、
+## 第一人称玩家、制作与烤肉系统及 HUD/交互面板/通关与失败结算弹窗。
 
 const WorldBuilderScript = preload("res://scripts/world/world_builder.gd")
 const DayNightCycleScript = preload("res://scripts/core/day_night_cycle.gd")
@@ -11,6 +11,7 @@ const ShelterShieldScript = preload("res://scripts/world/shelter_shield.gd")
 const PlayerControllerScript = preload("res://scripts/player/player_controller.gd")
 const SurvivalStatsScript = preload("res://scripts/player/survival_stats.gd")
 const CraftingSystemScript = preload("res://scripts/player/crafting_system.gd")
+const ChatChannelScript = preload("res://scripts/ui/chat_channel.gd")
 const HudBuilderScript = preload("res://scripts/ui/hud_builder.gd")
 
 var world_builder: Node3D
@@ -20,6 +21,7 @@ var shelter_shield: Node3D
 var player: CharacterBody3D
 var survival_stats: SurvivalStatsScript
 var crafting_system: CraftingSystemScript
+var chat_channel: ChatChannelScript
 var hud: CanvasLayer
 
 
@@ -54,15 +56,21 @@ func _ready() -> void:
 	add_child(crafting_system)
 	crafting_system.setup(survival_stats, shelter_manager, player)
 
+	chat_channel = ChatChannelScript.new()
+	chat_channel.name = "ChatChannel"
+	add_child(chat_channel)
+
 	hud = HudBuilderScript.new()
 	hud.name = "HUD"
 	add_child(hud)
 	hud.set_crafting_system(crafting_system)
+	hud.set_slice5_refs(day_night_cycle, chat_channel)
 
 	player.set_world_refs(shelter_manager, day_night_cycle, hud)
 
-	# 同步首帧昼夜时钟、庇护所状态、安全区、生理数值、背包、手持装备与交互提示
+	# 同步首帧昼夜时钟、庇护所状态、安全区、生理数值、背包、手持装备与 9527 号区域频道
 	day_night_cycle.sync_initial_state()
 	shelter_manager.sync_initial_state()
 	shelter_shield.sync_initial_state(player)
 	player.sync_initial_ui_state()
+	chat_channel.sync_initial_state()

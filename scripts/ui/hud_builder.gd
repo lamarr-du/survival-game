@@ -1,8 +1,7 @@
 extends CanvasLayer
-## 极简 HUD 与轻量交互面板构建器（Slice 1 + Slice 2 + Slice 3 + Slice 4）
-## 纯代码动态构建准星及 [左键]/[E]/[按住 E] 动态提示、左上角昼夜时钟与庇护所耐久进度条、
-## 保护罩状态与安全区提示、左下角生理状态条、底部快捷栏与资源条（含兽牙）、
-## 轻量飘字区、修补进度条、交互模态面板及失败结算弹窗。
+## 极简 HUD 与轻量交互面板构建器（Slice 1–5）
+## 纯代码动态构建准星及交互提示、左上角昼夜/无尽时钟与庇护所耐久进度条、左侧 9527 号区域频道缩略窗与 Tab 历史面板、
+## 顶部兽潮波次条与 Lv3 Boss 血条、左下角生理状态条、底部快捷栏与资源条、修补进度条、交互模态面板及通关/失败结算弹窗。
 
 const Config = preload("res://scripts/core/game_config.gd")
 
@@ -17,8 +16,11 @@ const CROSSHAIR_DEFAULT_COLOR: Color = Color(0.98, 0.99, 1.0, 0.95)
 const CROSSHAIR_HOVER_COLOR: Color = Color(1.0, 0.90, 0.45, 0.98)
 
 const MAX_ACTIVE_TOASTS: int = 4
+const MAX_CHAT_PREVIEW_LINES: int = 5
 
 var _crafting_system: Node
+var _day_night_cycle: Node
+var _chat_channel: Node
 
 var _root_control: Control
 var _crosshair_container: Control
@@ -36,6 +38,17 @@ var _shelter_hp_bar: ProgressBar
 var _shield_label: Label
 var _safe_zone_label: Label
 var _controls_label: Label
+
+var _beast_tide_panel: PanelContainer
+var _beast_tide_label: Label
+var _boss_hp_panel: PanelContainer
+var _boss_name_label: Label
+var _boss_hp_bar: ProgressBar
+var _boss_hp_value_label: Label
+
+var _chat_preview_panel: PanelContainer
+var _survivor_count_label: Label
+var _chat_preview_box: VBoxContainer
 
 var _health_bar: ProgressBar
 var _health_value_label: Label
@@ -63,11 +76,17 @@ var _game_over_days_label: Label
 var _is_game_over: bool = false
 var _last_game_over_reason: String = ""
 
+var _victory_backdrop: ColorRect
+var _victory_summary_label: Label
+var _is_victory_visible: bool = false
+var _is_endless_mode: bool = false
+
 var _current_day: int = Config.INITIAL_DAY
 var _current_shelter_defense: int = 0
 var _is_shield_expired: bool = false
 var _is_in_safe_zone: bool = true
 var _last_toast_text: String = ""
+var _last_boss_name: String = ""
 
 
 func _ready() -> void:
@@ -82,10 +101,18 @@ func _ready() -> void:
 	EventBus.station_interacted.connect(_on_station_interacted)
 	EventBus.time_updated.connect(_on_time_updated)
 	EventBus.phase_changed.connect(_on_phase_changed)
+	EventBus.day_started.connect(_on_day_started)
 	EventBus.shield_expired.connect(_on_shield_expired)
 	EventBus.shelter_damaged.connect(_on_shelter_damaged)
 	EventBus.shelter_repaired.connect(_on_shelter_repaired)
 	EventBus.game_over_triggered.connect(_on_game_over_triggered)
+	EventBus.chat_message_received.connect(_on_chat_message_received)
+	EventBus.survivor_count_updated.connect(_on_survivor_count_updated)
+	EventBus.beast_tide_wave_started.connect(_on_beast_tide_wave_started)
+	EventBus.beast_tide_break_updated.connect(_on_beast_tide_break_updated)
+	EventBus.boss_hp_changed.connect(_on_boss_hp_changed)
+	EventBus.victory_triggered.connect(_on_victory_triggered)
+	EventBus.endless_mode_entered.connect(_on_endless_mode_entered)
 
 
 func _exit_tree() -> void:
@@ -109,6 +136,8 @@ func _exit_tree() -> void:
 		EventBus.time_updated.disconnect(_on_time_updated)
 	if EventBus.phase_changed.is_connected(_on_phase_changed):
 		EventBus.phase_changed.disconnect(_on_phase_changed)
+	if EventBus.day_started.is_connected(_on_day_started):
+		EventBus.day_started.disconnect(_on_day_started)
 	if EventBus.shield_expired.is_connected(_on_shield_expired):
 		EventBus.shield_expired.disconnect(_on_shield_expired)
 	if EventBus.shelter_damaged.is_connected(_on_shelter_damaged):
@@ -117,14 +146,37 @@ func _exit_tree() -> void:
 		EventBus.shelter_repaired.disconnect(_on_shelter_repaired)
 	if EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
 		EventBus.game_over_triggered.disconnect(_on_game_over_triggered)
+	if EventBus.chat_message_received.is_connected(_on_chat_message_received):
+		EventBus.chat_message_received.disconnect(_on_chat_message_received)
+	if EventBus.survivor_count_updated.is_connected(_on_survivor_count_updated):
+		EventBus.survivor_count_updated.disconnect(_on_survivor_count_updated)
+	if EventBus.beast_tide_wave_started.is_connected(_on_beast_tide_wave_started):
+		EventBus.beast_tide_wave_started.disconnect(_on_beast_tide_wave_started)
+	if EventBus.beast_tide_break_updated.is_connected(_on_beast_tide_break_updated):
+		EventBus.beast_tide_break_updated.disconnect(_on_beast_tide_break_updated)
+	if EventBus.boss_hp_changed.is_connected(_on_boss_hp_changed):
+		EventBus.boss_hp_changed.disconnect(_on_boss_hp_changed)
+	if EventBus.victory_triggered.is_connected(_on_victory_triggered):
+		EventBus.victory_triggered.disconnect(_on_victory_triggered)
+	if EventBus.endless_mode_entered.is_connected(_on_endless_mode_entered):
+		EventBus.endless_mode_entered.disconnect(_on_endless_mode_entered)
 
 
 func set_crafting_system(crafting_sys: Node) -> void:
 	_crafting_system = crafting_sys
 
 
+func set_slice5_refs(day_night: Node, chat_chan: Node) -> void:
+	_day_night_cycle = day_night
+	_chat_channel = chat_chan
+
+
 func _input(event: InputEvent) -> void:
-	if _is_game_over or _active_modal_type.is_empty():
+	if _is_game_over or _is_victory_visible or _active_modal_type.is_empty():
+		return
+	if _active_modal_type == "chat_history" and event.is_action_pressed("toggle_chat") and not event.is_echo():
+		close_modal()
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey:
 		var key_ev: InputEventKey = event as InputEventKey
@@ -145,11 +197,14 @@ func _build_hud() -> void:
 	_build_hover_prompt(_root_control)
 	_build_repair_progress_bar(_root_control)
 	_build_top_left_panel(_root_control)
+	_build_top_center_tide_and_boss(_root_control)
 	_build_top_right_controls_hint(_root_control)
+	_build_area_chat_preview(_root_control)
 	_build_bottom_left_survival_panel(_root_control)
 	_build_bottom_center_hotbar_and_resources(_root_control)
 	_build_toast_area(_root_control)
 	_build_modal_overlay(_root_control)
+	_build_victory_overlay(_root_control)
 	_build_game_over_overlay(_root_control)
 
 
@@ -346,6 +401,87 @@ func _build_top_left_panel(parent: Control) -> void:
 	vbox.add_child(_safe_zone_label)
 
 
+func _build_top_center_tide_and_boss(parent: Control) -> void:
+	var stack := VBoxContainer.new()
+	stack.name = "TopCenterAlertStack"
+	stack.anchor_left = 0.5
+	stack.anchor_right = 0.5
+	stack.anchor_top = 0.0
+	stack.anchor_bottom = 0.0
+	stack.offset_left = 0.0
+	stack.offset_right = 0.0
+	stack.offset_top = 16.0
+	stack.offset_bottom = 16.0
+	stack.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	stack.grow_vertical = Control.GROW_DIRECTION_END
+	stack.add_theme_constant_override("separation", 6)
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(stack)
+
+	# 兽潮波次与喘息修补倒计时提示条（仅兽潮期间显示）
+	_beast_tide_panel = PanelContainer.new()
+	_beast_tide_panel.name = "BeastTideBannerPanel"
+	_beast_tide_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_beast_tide_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tide_style := _create_compact_panel_style(Color(0.20, 0.06, 0.07, 0.86))
+	tide_style.border_color = Color(0.96, 0.42, 0.34, 0.72)
+	_beast_tide_panel.add_theme_stylebox_override("panel", tide_style)
+	_beast_tide_panel.visible = false
+	stack.add_child(_beast_tide_panel)
+
+	_beast_tide_label = _create_status_label("BeastTideBannerLabel", "", Color(1.0, 0.84, 0.66), 15)
+	_beast_tide_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_beast_tide_panel.add_child(_beast_tide_label)
+
+	# Lv3 狂暴野狗头领血条（仅 Boss 存活期间显示）
+	_boss_hp_panel = PanelContainer.new()
+	_boss_hp_panel.name = "BossHpPanel"
+	_boss_hp_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_boss_hp_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var boss_style := _create_compact_panel_style(Color(0.14, 0.05, 0.06, 0.88))
+	boss_style.border_color = Color(0.92, 0.24, 0.22, 0.80)
+	_boss_hp_panel.add_theme_stylebox_override("panel", boss_style)
+	_boss_hp_panel.visible = false
+	stack.add_child(_boss_hp_panel)
+
+	var boss_vbox := VBoxContainer.new()
+	boss_vbox.add_theme_constant_override("separation", 4)
+	boss_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_boss_hp_panel.add_child(boss_vbox)
+
+	var boss_hdr := HBoxContainer.new()
+	boss_hdr.add_theme_constant_override("separation", 10)
+	boss_hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boss_vbox.add_child(boss_hdr)
+
+	_boss_name_label = _create_status_label("BossNameLabel", "Lv3 狂暴野狗头领", Color(1.0, 0.48, 0.44), 14)
+	_boss_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	boss_hdr.add_child(_boss_name_label)
+
+	_boss_hp_value_label = _create_status_label("BossHpValueLabel", "140/140", Color(0.98, 0.90, 0.88), 13)
+	boss_hdr.add_child(_boss_hp_value_label)
+
+	_boss_hp_bar = ProgressBar.new()
+	_boss_hp_bar.name = "BossHpBar"
+	_boss_hp_bar.min_value = 0.0
+	_boss_hp_bar.max_value = 140.0
+	_boss_hp_bar.value = 140.0
+	_boss_hp_bar.show_percentage = false
+	_boss_hp_bar.custom_minimum_size = Vector2(320.0, 12.0)
+	_boss_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var b_bg := StyleBoxFlat.new()
+	b_bg.bg_color = Color(0.18, 0.12, 0.14, 0.95)
+	b_bg.set_corner_radius_all(3)
+	_boss_hp_bar.add_theme_stylebox_override("background", b_bg)
+
+	var b_fill := StyleBoxFlat.new()
+	b_fill.bg_color = Color(0.86, 0.18, 0.18)
+	b_fill.set_corner_radius_all(3)
+	_boss_hp_bar.add_theme_stylebox_override("fill", b_fill)
+	boss_vbox.add_child(_boss_hp_bar)
+
+
 func _build_top_right_controls_hint(parent: Control) -> void:
 	var panel := PanelContainer.new()
 	panel.name = "ControlsHintPanel"
@@ -365,12 +501,64 @@ func _build_top_right_controls_hint(parent: Control) -> void:
 
 	_controls_label = _create_status_label(
 		"ControlsHintLabel",
-		"WASD 移动 | Space 跳跃 | 左键 采集/攻击 | E 交互/开关门 | 按住 E 屋内修补 | Q/滚轮 切装备 | Esc 释放鼠标\n1 喝水 | 2 吃面包 | 3 吃烤肉 | T 下一时段 | F11 跳至第4天黄昏 | F7 发物资 | F8 扣状态 | F9 回满",
+		"WASD 移动 | Space 跳跃 | 左键 采集/攻击 | E 交互/开关门 | 按住 E 屋内修补 | Q/滚轮 切装备 | Tab 聊天频道 | Esc 解锁\n1 喝水 | 2 吃面包 | 3 吃烤肉 | T 下一时段 | F10 第7天黄昏 | F11 第4天黄昏 | F7 发物资 | F8 扣状态 | F9 回满",
 		Color(0.86, 0.90, 0.93),
-		13
+		12
 	)
 	_controls_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	panel.add_child(_controls_label)
+
+
+func _build_area_chat_preview(parent: Control) -> void:
+	_chat_preview_panel = PanelContainer.new()
+	_chat_preview_panel.name = "AreaChatPreviewPanel"
+	_chat_preview_panel.anchor_left = 0.0
+	_chat_preview_panel.anchor_right = 0.0
+	_chat_preview_panel.anchor_top = 0.39
+	_chat_preview_panel.anchor_bottom = 0.39
+	_chat_preview_panel.offset_left = 18.0
+	_chat_preview_panel.offset_right = 348.0
+	_chat_preview_panel.offset_top = 0.0
+	_chat_preview_panel.offset_bottom = 0.0
+	_chat_preview_panel.grow_horizontal = Control.GROW_DIRECTION_END
+	_chat_preview_panel.grow_vertical = Control.GROW_DIRECTION_END
+	_chat_preview_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var chat_style := _create_compact_panel_style(Color(0.06, 0.09, 0.12, 0.62))
+	chat_style.border_color = Color(0.60, 0.76, 0.88, 0.24)
+	_chat_preview_panel.add_theme_stylebox_override("panel", chat_style)
+	parent.add_child(_chat_preview_panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.name = "AreaChatPreviewVBox"
+	vbox.add_theme_constant_override("separation", 4)
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chat_preview_panel.add_child(vbox)
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 6)
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(header)
+
+	_survivor_count_label = _create_status_label(
+		"SurvivorCountLabel",
+		"%s区 存活：%d / %d" % [Config.REGION_CODE, Config.REGION_TOTAL_SURVIVORS, Config.REGION_TOTAL_SURVIVORS],
+		Color(0.68, 0.88, 1.0),
+		13
+	)
+	_survivor_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_survivor_count_label)
+
+	header.add_child(_create_status_label("ChatExpandHint", "[Tab 展开]", Color(0.72, 0.78, 0.84), 12))
+
+	var sep := HSeparator.new()
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(sep)
+
+	_chat_preview_box = VBoxContainer.new()
+	_chat_preview_box.name = "ChatPreviewMessages"
+	_chat_preview_box.add_theme_constant_override("separation", 3)
+	_chat_preview_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(_chat_preview_box)
 
 
 func _build_bottom_left_survival_panel(parent: Control) -> void:
@@ -499,7 +687,7 @@ func _build_bottom_center_hotbar_and_resources(parent: Control) -> void:
 	_cooked_meat_slot_label = _create_status_label("CookedMeatSlotLabel", "[3] 烤肉 x0", Color(0.58, 0.62, 0.66), 14)
 	quick_hbox.add_child(_cooked_meat_slot_label)
 
-	# 资源统计条（木材、石块、铁矿石、兔肉、鸡肉、毛皮、羽毛、兽牙）
+	# 资源统计条（木材、石块、铁矿石、兔肉、鸡肉、毛皮、羽毛、兽牙、头领兽牙）
 	var res_panel := PanelContainer.new()
 	res_panel.name = "ResourceBarPanel"
 	res_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -509,7 +697,7 @@ func _build_bottom_center_hotbar_and_resources(parent: Control) -> void:
 
 	_resource_summary_label = _create_status_label(
 		"ResourceSummaryLabel",
-		"木材 0  |  石块 0  |  铁矿石 0  |  兔肉 0  |  鸡肉 0  |  毛皮 0  |  羽毛 0  |  兽牙 0",
+		"木材 0  |  石块 0  |  铁矿石 0  |  兔肉 0  |  鸡肉 0  |  毛皮 0  |  羽毛 0  |  兽牙 0  |  头领兽牙 0",
 		Color(0.88, 0.92, 0.94),
 		14
 	)
@@ -595,6 +783,73 @@ func _build_modal_overlay(parent: Control) -> void:
 
 
 # ==============================================================================
+# Slice 5：主线 7 天通关结算弹窗（支持无缝进入无尽模式或重新开始）
+# ==============================================================================
+func _build_victory_overlay(parent: Control) -> void:
+	_victory_backdrop = ColorRect.new()
+	_victory_backdrop.name = "VictoryBackdrop"
+	_victory_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_victory_backdrop.color = Color(0.03, 0.05, 0.08, 0.78)
+	_victory_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_victory_backdrop.visible = false
+	parent.add_child(_victory_backdrop)
+
+	var center := CenterContainer.new()
+	center.name = "VictoryCenter"
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_victory_backdrop.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.name = "VictoryPanel"
+	panel.custom_minimum_size = Vector2(520.0, 0.0)
+	panel.add_theme_stylebox_override("panel", _create_modal_panel_style())
+	center.add_child(panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 14)
+	panel.add_child(vbox)
+
+	var title_lbl := _create_status_label("VictoryTitle", "熬过七日兽潮 · 幸存通关", Color(1.0, 0.88, 0.44), 24)
+	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title_lbl)
+
+	var subtitle_lbl := _create_status_label("VictorySubtitle", "第 8 天清晨的微光穿透迷雾，首轮七日生存大考已经结束。", Color(0.74, 0.90, 0.98), 14)
+	subtitle_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(subtitle_lbl)
+
+	var summary_card := _create_modal_row_panel()
+	_victory_summary_label = _create_status_label("VictorySummaryLabel", "", Color(0.92, 0.96, 0.98), 15)
+	_victory_summary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_victory_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	summary_card.add_child(_victory_summary_label)
+	vbox.add_child(summary_card)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 16)
+	vbox.add_child(btn_row)
+
+	var endless_btn := _create_action_button("继续无尽模式", Color(0.20, 0.56, 0.36), true)
+	endless_btn.name = "ContinueEndlessButton"
+	endless_btn.custom_minimum_size = Vector2(180.0, 44.0)
+	endless_btn.pressed.connect(_on_enter_endless_pressed)
+	btn_row.add_child(endless_btn)
+
+	var restart_btn := _create_action_button("重新开始", Color(0.32, 0.40, 0.52), true)
+	restart_btn.name = "VictoryRestartButton"
+	restart_btn.custom_minimum_size = Vector2(150.0, 44.0)
+	restart_btn.pressed.connect(_on_restart_pressed)
+	btn_row.add_child(restart_btn)
+
+
+func _on_enter_endless_pressed() -> void:
+	if _day_night_cycle != null and _day_night_cycle.has_method("enter_endless_mode"):
+		_day_night_cycle.enter_endless_mode()
+
+
+# ==============================================================================
 # Slice 4：简洁失败结算弹窗（庇护所被毁或玩家阵亡）
 # ==============================================================================
 func _build_game_over_overlay(parent: Control) -> void:
@@ -648,8 +903,17 @@ func _on_restart_pressed() -> void:
 		get_tree().reload_current_scene()
 
 
+func toggle_chat_history() -> void:
+	if _is_game_over or _is_victory_visible:
+		return
+	if _active_modal_type == "chat_history":
+		close_modal()
+	else:
+		open_modal("chat_history")
+
+
 func open_modal(modal_type: String) -> void:
-	if _is_game_over or modal_type.is_empty():
+	if _is_game_over or _is_victory_visible or modal_type.is_empty():
 		return
 	var was_open: bool = not _active_modal_type.is_empty()
 	_active_modal_type = modal_type
@@ -671,7 +935,7 @@ func close_modal() -> void:
 	_active_modal_type = ""
 	if _modal_backdrop != null:
 		_modal_backdrop.visible = false
-	if _crosshair_container != null and not _is_game_over:
+	if _crosshair_container != null and not _is_game_over and not _is_victory_visible:
 		_crosshair_container.visible = true
 	EventBus.ui_modal_toggled.emit(false)
 
@@ -692,6 +956,8 @@ func _rebuild_modal_content() -> void:
 			_populate_campfire_modal()
 		"storage":
 			_populate_storage_modal()
+		"chat_history":
+			_populate_chat_history_modal()
 		_:
 			_modal_title_label.text = "交互面板"
 			_modal_subtitle_label.text = ""
@@ -901,12 +1167,13 @@ func _populate_storage_modal() -> void:
 		int(inv.get("stone", 0)),
 		int(inv.get("iron_ore", 0)),
 	]
-	var line3: String = "生肉与素材：兔肉 x%d   |   鸡肉 x%d   |   毛皮 x%d   |   羽毛 x%d   |   兽牙 x%d" % [
+	var line3: String = "生肉与素材：兔肉 x%d   |   鸡肉 x%d   |   毛皮 x%d   |   羽毛 x%d   |   兽牙 x%d   |   头领兽牙 x%d" % [
 		int(inv.get("rabbit_meat", 0)),
 		int(inv.get("chicken_meat", 0)),
 		int(inv.get("fur", 0)),
 		int(inv.get("feather", 0)),
 		int(inv.get("fang", 0)),
+		int(inv.get("boss_fang", 0)),
 	]
 	inv_vbox.add_child(_create_status_label("InvLine1", line1, Color(0.88, 0.93, 0.97), 14))
 	inv_vbox.add_child(_create_status_label("InvLine2", line2, Color(0.88, 0.93, 0.97), 14))
@@ -936,6 +1203,70 @@ func _populate_storage_modal() -> void:
 		btn_row.add_child(btn)
 
 	_modal_content_box.add_child(tools_card)
+
+
+func _populate_chat_history_modal() -> void:
+	_modal_title_label.text = "%s 号区域聊天频道" % Config.REGION_CODE
+	var alive_cnt: int = Config.REGION_TOTAL_SURVIVORS
+	var total_cnt: int = Config.REGION_TOTAL_SURVIVORS
+	if _chat_channel != null:
+		if _chat_channel.has_method("get_alive_survivors"):
+			alive_cnt = int(_chat_channel.get_alive_survivors())
+		if _chat_channel.has_method("get_total_survivors"):
+			total_cnt = int(_chat_channel.get_total_survivors())
+	_modal_subtitle_label.text = "当前区域存活：%d / %d   |   按 [Tab] 或 [Esc] 关闭并返回" % [alive_cnt, total_cnt]
+
+	var scroll := ScrollContainer.new()
+	scroll.name = "ChatHistoryScroll"
+	scroll.custom_minimum_size = Vector2(560.0, 340.0)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_modal_content_box.add_child(scroll)
+
+	var list_vbox := VBoxContainer.new()
+	list_vbox.name = "ChatHistoryList"
+	list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list_vbox.add_theme_constant_override("separation", 6)
+	scroll.add_child(list_vbox)
+
+	var records: Array[Dictionary] = []
+	if _chat_channel != null and _chat_channel.has_method("get_message_history"):
+		records = _chat_channel.get_message_history()
+
+	if records.is_empty():
+		var empty_lbl := _create_status_label("EmptyChatLabel", "暂无区域频道消息。", Color(0.70, 0.76, 0.82), 14)
+		list_vbox.add_child(empty_lbl)
+		return
+
+	for idx: int in range(records.size()):
+		var rec: Dictionary = records[idx]
+		var rec_day: int = int(rec.get("day", 1))
+		var rec_clock: String = String(rec.get("clock", "06:00"))
+		var sender: String = String(rec.get("sender", "系统"))
+		var content: String = String(rec.get("content", ""))
+		var msg_type: String = String(rec.get("msg_type", "player"))
+
+		var row_card := _create_modal_row_panel()
+		var line_lbl := _create_status_label(
+			"ChatRecord_%d" % idx,
+			"[D%d %s] %s：%s" % [rec_day, rec_clock, sender, content],
+			_get_chat_message_color(msg_type),
+			14
+		)
+		line_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		line_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row_card.add_child(line_lbl)
+		list_vbox.add_child(row_card)
+
+	# 下一帧自动滚至最新一条消息
+	if is_inside_tree():
+		call_deferred("_scroll_chat_history_to_bottom", scroll)
+
+
+func _scroll_chat_history_to_bottom(scroll: ScrollContainer) -> void:
+	if is_instance_valid(scroll):
+		var vbar: VScrollBar = scroll.get_v_scroll_bar()
+		if vbar != null:
+			scroll.scroll_vertical = int(vbar.max_value)
 
 
 func _append_cost_badges(parent: HBoxContainer, cost: Dictionary) -> void:
@@ -1075,12 +1406,15 @@ func _on_time_updated(day: int, hour: float, phase: String) -> void:
 	var hh: int = int(floorf(hour)) % 24
 	var mm: int = int(floorf((hour - floorf(hour)) * 60.0)) % 60
 	if _day_label != null:
-		_day_label.text = "第 %d 天 · %s (%02d:%02d)" % [day, Config.get_phase_display_name(phase), hh, mm]
+		var prefix: String = "无尽模式 · " if _is_endless_mode else ""
+		_day_label.text = "%s第 %d 天 · %s (%02d:%02d)" % [prefix, day, Config.get_phase_display_name(phase), hh, mm]
 		var day_col: Color = Color(0.96, 0.97, 0.98)
 		if phase == "dusk":
 			day_col = Color(1.0, 0.74, 0.44)
 		elif phase == "night":
 			day_col = Color(0.72, 0.80, 1.0)
+		elif _is_endless_mode:
+			day_col = Color(0.78, 0.96, 0.84)
 		_day_label.add_theme_color_override("font_color", day_col)
 
 	if not _is_shield_expired and _shield_label != null:
@@ -1090,8 +1424,19 @@ func _on_time_updated(day: int, hour: float, phase: String) -> void:
 			_shield_label.add_theme_color_override("font_color", Color(0.62, 0.87, 1.0))
 
 
-func _on_phase_changed(_day: int, _new_phase: String) -> void:
-	pass
+func _on_phase_changed(_day: int, new_phase: String) -> void:
+	if new_phase != "night":
+		if _beast_tide_panel != null:
+			_beast_tide_panel.visible = false
+		if _boss_hp_panel != null:
+			_boss_hp_panel.visible = false
+
+
+func _on_day_started(_new_day: int) -> void:
+	if _beast_tide_panel != null:
+		_beast_tide_panel.visible = false
+	if _boss_hp_panel != null:
+		_boss_hp_panel.visible = false
 
 
 func _on_shield_expired() -> void:
@@ -1144,15 +1489,22 @@ func _update_shelter_hp_display(cur_hp: int, max_hp: int) -> void:
 
 func _on_game_over_triggered(reason: String) -> void:
 	_is_game_over = true
+	_is_victory_visible = false
 	_last_game_over_reason = reason
 	if not _active_modal_type.is_empty():
 		_active_modal_type = ""
 		if _modal_backdrop != null:
 			_modal_backdrop.visible = false
+	if _victory_backdrop != null:
+		_victory_backdrop.visible = false
 	if _crosshair_container != null:
 		_crosshair_container.visible = false
 	if _hover_panel != null:
 		_hover_panel.visible = false
+	if _beast_tide_panel != null:
+		_beast_tide_panel.visible = false
+	if _boss_hp_panel != null:
+		_boss_hp_panel.visible = false
 	set_repair_progress(false, 0.0, "")
 	if _game_over_reason_label != null:
 		_game_over_reason_label.text = reason
@@ -1162,10 +1514,139 @@ func _on_game_over_triggered(reason: String) -> void:
 		_game_over_backdrop.visible = true
 
 
+func _on_chat_message_received(sender: String, content: String, msg_type: String) -> void:
+	if _chat_preview_box != null:
+		while _chat_preview_box.get_child_count() >= MAX_CHAT_PREVIEW_LINES:
+			var oldest: Node = _chat_preview_box.get_child(0)
+			_chat_preview_box.remove_child(oldest)
+			oldest.queue_free()
+
+		var line_lbl := _create_status_label(
+			"ChatPreviewLine",
+			"%s：%s" % [sender, content],
+			_get_chat_message_color(msg_type),
+			12
+		)
+		line_lbl.custom_minimum_size = Vector2(304.0, 0.0)
+		line_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_chat_preview_box.add_child(line_lbl)
+
+	if _active_modal_type == "chat_history":
+		_rebuild_modal_content()
+
+
+func _get_chat_message_color(msg_type: String) -> Color:
+	match msg_type:
+		"warning":
+			return Color(1.0, 0.44, 0.38)
+		"system":
+			return Color(1.0, 0.84, 0.42)
+		_:
+			return Color(0.88, 0.91, 0.94)
+
+
+func _on_survivor_count_updated(alive: int, total: int) -> void:
+	if _survivor_count_label != null:
+		_survivor_count_label.text = "%s区 存活：%d / %d" % [Config.REGION_CODE, alive, total]
+		var col: Color = Color(1.0, 0.48, 0.42) if alive <= 400 else (Color(1.0, 0.78, 0.44) if alive <= 700 else Color(0.68, 0.88, 1.0))
+		_survivor_count_label.add_theme_color_override("font_color", col)
+	if _active_modal_type == "chat_history":
+		_rebuild_modal_content()
+
+
+func _on_beast_tide_wave_started(day: int, wave_index: int, total_waves: int, has_boss: bool) -> void:
+	if _beast_tide_panel == null or _beast_tide_label == null or _is_game_over:
+		return
+	var mode_tag: String = "无尽" if day > Config.MAIN_GOAL_DAYS else ""
+	var boss_tag: String = "（Lv3 狂暴野狗头领现身！）" if has_boss else ""
+	_beast_tide_label.text = "第 %d 晚%s兽潮 · 第 %d/%d 波%s" % [day, mode_tag, wave_index, total_waves, boss_tag]
+	_beast_tide_label.add_theme_color_override("font_color", Color(1.0, 0.50, 0.44) if has_boss else Color(1.0, 0.84, 0.62))
+	_beast_tide_panel.visible = true
+	_beast_tide_panel.reset_size()
+
+
+func _on_beast_tide_break_updated(remaining_sec: float, next_wave_index: int, total_waves: int, visible_flag: bool) -> void:
+	if _beast_tide_panel == null or _beast_tide_label == null or _is_game_over:
+		return
+	if not visible_flag:
+		return
+	var sec_val: int = maxi(1, int(ceilf(remaining_sec)))
+	_beast_tide_label.text = "喘息修补期 · 第 %d/%d 波将在 %ds 后袭来，抓紧修补庇护所！" % [next_wave_index, total_waves, sec_val]
+	_beast_tide_label.add_theme_color_override("font_color", Color(0.66, 0.94, 0.76))
+	_beast_tide_panel.visible = true
+	_beast_tide_panel.reset_size()
+
+
+func _on_boss_hp_changed(boss_name: String, current_hp: int, max_hp: int, visible_flag: bool) -> void:
+	if _boss_hp_panel == null:
+		return
+	if not visible_flag or _is_game_over or _is_victory_visible or max_hp <= 0:
+		_boss_hp_panel.visible = false
+		return
+	_last_boss_name = boss_name
+	if _boss_name_label != null:
+		_boss_name_label.text = boss_name
+	if _boss_hp_value_label != null:
+		_boss_hp_value_label.text = "%d/%d" % [maxi(0, current_hp), max_hp]
+	if _boss_hp_bar != null:
+		_boss_hp_bar.max_value = float(max_hp)
+		_boss_hp_bar.value = float(clampi(current_hp, 0, max_hp))
+	_boss_hp_panel.visible = true
+	_boss_hp_panel.reset_size()
+
+
+func _on_victory_triggered(stats_summary: Dictionary) -> void:
+	if _is_game_over:
+		return
+	_is_victory_visible = true
+	if not _active_modal_type.is_empty():
+		close_modal()
+	if _crosshair_container != null:
+		_crosshair_container.visible = false
+	if _hover_panel != null:
+		_hover_panel.visible = false
+	if _beast_tide_panel != null:
+		_beast_tide_panel.visible = false
+	if _boss_hp_panel != null:
+		_boss_hp_panel.visible = false
+	set_repair_progress(false, 0.0, "")
+
+	var days_survived: int = int(stats_summary.get("days_survived", Config.MAIN_GOAL_DAYS))
+	var shelter_lv: int = int(stats_summary.get("shelter_level", 0))
+	var shelter_name: String = String(stats_summary.get("shelter_name", "破旧的小木屋"))
+	var monsters_killed: int = int(stats_summary.get("monsters_killed", 0))
+	var bosses_killed: int = int(stats_summary.get("bosses_killed", 0))
+	var alive_surv: int = int(stats_summary.get("alive_survivors", 284))
+	var total_surv: int = int(stats_summary.get("total_survivors", Config.REGION_TOTAL_SURVIVORS))
+
+	if _victory_summary_label != null:
+		_victory_summary_label.text = "存活天数：%d 天（完成七日主线大考）\n当前庇护所：Lv%d %s\n累计击杀野怪：%d 只（其中头领 %d 只）\n%s 号区域当前存活：%d / %d" % [
+			days_survived,
+			shelter_lv,
+			shelter_name,
+			monsters_killed,
+			bosses_killed,
+			Config.REGION_CODE,
+			alive_surv,
+			total_surv,
+		]
+	if _victory_backdrop != null:
+		_victory_backdrop.visible = true
+
+
+func _on_endless_mode_entered() -> void:
+	_is_endless_mode = true
+	_is_victory_visible = false
+	if _victory_backdrop != null:
+		_victory_backdrop.visible = false
+	if _crosshair_container != null and not _is_game_over and _active_modal_type.is_empty():
+		_crosshair_container.visible = true
+
+
 func set_repair_progress(active: bool, ratio: float, label_text: String = "") -> void:
 	if _repair_panel == null:
 		return
-	_repair_panel.visible = active and not _is_game_over
+	_repair_panel.visible = active and not _is_game_over and not _is_victory_visible
 	if not active:
 		return
 	if _repair_bar != null:
@@ -1229,7 +1710,7 @@ func _on_inventory_changed(inventory: Dictionary) -> void:
 		)
 
 	if _resource_summary_label != null:
-		_resource_summary_label.text = "木材 %d  |  石块 %d  |  铁矿石 %d  |  兔肉 %d  |  鸡肉 %d  |  毛皮 %d  |  羽毛 %d  |  兽牙 %d" % [
+		_resource_summary_label.text = "木材 %d  |  石块 %d  |  铁矿石 %d  |  兔肉 %d  |  鸡肉 %d  |  毛皮 %d  |  羽毛 %d  |  兽牙 %d  |  头领兽牙 %d" % [
 			int(inventory.get("wood", 0)),
 			int(inventory.get("stone", 0)),
 			int(inventory.get("iron_ore", 0)),
@@ -1238,6 +1719,7 @@ func _on_inventory_changed(inventory: Dictionary) -> void:
 			int(inventory.get("fur", 0)),
 			int(inventory.get("feather", 0)),
 			int(inventory.get("fang", 0)),
+			int(inventory.get("boss_fang", 0)),
 		]
 
 	if not _active_modal_type.is_empty():
@@ -1245,7 +1727,7 @@ func _on_inventory_changed(inventory: Dictionary) -> void:
 
 
 func _on_target_hovered(target_info: Dictionary) -> void:
-	var valid: bool = bool(target_info.get("valid", false)) and _active_modal_type.is_empty() and not _is_game_over
+	var valid: bool = bool(target_info.get("valid", false)) and _active_modal_type.is_empty() and not _is_game_over and not _is_victory_visible
 	if _crosshair_dot != null:
 		_crosshair_dot.color = CROSSHAIR_HOVER_COLOR if valid else CROSSHAIR_DEFAULT_COLOR
 	if _hover_panel == null or _hover_label == null:
@@ -1389,3 +1871,43 @@ func is_modal_open() -> bool:
 
 func get_active_modal_type() -> String:
 	return _active_modal_type
+
+
+func get_survivor_count_text() -> String:
+	return _survivor_count_label.text if _survivor_count_label != null else ""
+
+
+func get_chat_preview_line_count() -> int:
+	return _chat_preview_box.get_child_count() if _chat_preview_box != null else 0
+
+
+func is_chat_history_open() -> bool:
+	return _active_modal_type == "chat_history"
+
+
+func is_beast_tide_banner_visible() -> bool:
+	return _beast_tide_panel.visible if _beast_tide_panel != null else false
+
+
+func get_beast_tide_banner_text() -> String:
+	return _beast_tide_label.text if _beast_tide_label != null else ""
+
+
+func is_boss_hp_visible() -> bool:
+	return _boss_hp_panel.visible if _boss_hp_panel != null else false
+
+
+func get_boss_hp_text() -> String:
+	return _boss_hp_value_label.text if _boss_hp_value_label != null else ""
+
+
+func is_victory_visible() -> bool:
+	return _is_victory_visible and _victory_backdrop != null and _victory_backdrop.visible
+
+
+func get_victory_summary_text() -> String:
+	return _victory_summary_label.text if _victory_summary_label != null else ""
+
+
+func is_showing_endless_mode() -> bool:
+	return _is_endless_mode

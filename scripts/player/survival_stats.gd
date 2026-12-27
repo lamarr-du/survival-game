@@ -13,30 +13,61 @@ var owned_tools: Array[String] = [Config.DEFAULT_EQUIPPED_TOOL]
 var inventory: Dictionary = {}
 var decay_enabled: bool = true
 
+var monsters_killed: int = 0
+var bosses_killed: int = 0
+var total_wood_gathered: int = 0
+
 var _last_emitted_health: float = -1.0
 var _last_emitted_hunger: float = -1.0
 var _last_emitted_thirst: float = -1.0
 var _is_game_over: bool = false
+var _is_victory_paused: bool = false
 
 
 func _ready() -> void:
 	_reset_initial_state()
 	if not EventBus.items_gained.is_connected(_on_items_gained):
 		EventBus.items_gained.connect(_on_items_gained)
+	if not EventBus.monster_killed.is_connected(_on_monster_killed):
+		EventBus.monster_killed.connect(_on_monster_killed)
 	if not EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
 		EventBus.game_over_triggered.connect(_on_game_over_triggered)
+	if not EventBus.victory_triggered.is_connected(_on_victory_triggered):
+		EventBus.victory_triggered.connect(_on_victory_triggered)
+	if not EventBus.endless_mode_entered.is_connected(_on_endless_mode_entered):
+		EventBus.endless_mode_entered.connect(_on_endless_mode_entered)
 
 
 func _exit_tree() -> void:
 	if EventBus.items_gained.is_connected(_on_items_gained):
 		EventBus.items_gained.disconnect(_on_items_gained)
+	if EventBus.monster_killed.is_connected(_on_monster_killed):
+		EventBus.monster_killed.disconnect(_on_monster_killed)
 	if EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
 		EventBus.game_over_triggered.disconnect(_on_game_over_triggered)
+	if EventBus.victory_triggered.is_connected(_on_victory_triggered):
+		EventBus.victory_triggered.disconnect(_on_victory_triggered)
+	if EventBus.endless_mode_entered.is_connected(_on_endless_mode_entered):
+		EventBus.endless_mode_entered.disconnect(_on_endless_mode_entered)
 
 
 func _on_game_over_triggered(_reason: String) -> void:
 	_is_game_over = true
 	decay_enabled = false
+
+
+func _on_victory_triggered(_stats_summary: Dictionary) -> void:
+	_is_victory_paused = true
+
+
+func _on_endless_mode_entered() -> void:
+	_is_victory_paused = false
+
+
+func _on_monster_killed(_monster_level: int, _monster_name: String, is_boss: bool) -> void:
+	monsters_killed += 1
+	if is_boss:
+		bosses_killed += 1
 
 
 func _reset_initial_state() -> void:
@@ -46,11 +77,15 @@ func _reset_initial_state() -> void:
 	equipped_tool_id = Config.DEFAULT_EQUIPPED_TOOL
 	owned_tools = [Config.DEFAULT_EQUIPPED_TOOL]
 	inventory = Config.INITIAL_INVENTORY.duplicate()
+	monsters_killed = 0
+	bosses_killed = 0
+	total_wood_gathered = 0
 	_is_game_over = false
+	_is_victory_paused = false
 
 
 func _process(delta: float) -> void:
-	if _is_game_over or not decay_enabled:
+	if _is_game_over or _is_victory_paused or not decay_enabled:
 		return
 
 	hunger = maxf(0.0, hunger - Config.HUNGER_DECAY_PER_SEC * delta)
@@ -277,6 +312,8 @@ func _on_items_gained(drops: Dictionary, source_name: String) -> void:
 		if amount <= 0:
 			continue
 		inventory[item_id] = get_item_count(item_id) + amount
+		if item_id == "wood":
+			total_wood_gathered += amount
 		gained_parts.append("%s +%d" % [Config.get_item_name(item_id), amount])
 
 	if gained_parts.is_empty():
