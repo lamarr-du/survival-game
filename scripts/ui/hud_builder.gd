@@ -1,12 +1,15 @@
 extends CanvasLayer
-## 极简 HUD 与轻量交互面板构建器（Slice 1 + Slice 2 + Slice 3）
-## 纯代码动态构建准星及 [左键]/[E] 动态提示、左上角庇护所状态（含防御与耐久）、左下角生理状态条、
-## 底部快捷栏与资源条（含烤肉、铁矿石与切换提示）、轻量飘字区及升级/工作台/火堆/储物模态面板。
+## 极简 HUD 与轻量交互面板构建器（Slice 1 + Slice 2 + Slice 3 + Slice 4）
+## 纯代码动态构建准星及 [左键]/[E]/[按住 E] 动态提示、左上角昼夜时钟与庇护所耐久进度条、
+## 保护罩状态与安全区提示、左下角生理状态条、底部快捷栏与资源条（含兽牙）、
+## 轻量飘字区、修补进度条、交互模态面板及失败结算弹窗。
 
 const Config = preload("res://scripts/core/game_config.gd")
 
 const SAFE_ZONE_IN_TEXT: String = "安全区：保护罩内"
 const SAFE_ZONE_OUT_TEXT: String = "野外区域：已离开保护罩"
+const INDOOR_SAFE_IN_TEXT: String = "安全区：庇护所室内"
+const INDOOR_SAFE_OUT_TEXT: String = "野外区域：暴露在室外"
 const SAFE_ZONE_IN_COLOR: Color = Color(0.36, 0.94, 0.50)
 const SAFE_ZONE_OUT_COLOR: Color = Color(1.0, 0.64, 0.24)
 
@@ -22,10 +25,14 @@ var _crosshair_container: Control
 var _crosshair_dot: ColorRect
 var _hover_panel: PanelContainer
 var _hover_label: Label
+var _repair_panel: PanelContainer
+var _repair_bar: ProgressBar
+var _repair_label: Label
 
 var _day_label: Label
 var _shelter_label: Label
 var _shelter_stats_label: Label
+var _shelter_hp_bar: ProgressBar
 var _shield_label: Label
 var _safe_zone_label: Label
 var _controls_label: Label
@@ -50,6 +57,15 @@ var _modal_subtitle_label: Label
 var _modal_content_box: VBoxContainer
 var _active_modal_type: String = ""
 
+var _game_over_backdrop: ColorRect
+var _game_over_reason_label: Label
+var _game_over_days_label: Label
+var _is_game_over: bool = false
+var _last_game_over_reason: String = ""
+
+var _current_day: int = Config.INITIAL_DAY
+var _current_shelter_defense: int = 0
+var _is_shield_expired: bool = false
 var _is_in_safe_zone: bool = true
 var _last_toast_text: String = ""
 
@@ -64,6 +80,12 @@ func _ready() -> void:
 	EventBus.shelter_upgraded.connect(_on_shelter_upgraded)
 	EventBus.equipped_item_changed.connect(_on_equipped_item_changed)
 	EventBus.station_interacted.connect(_on_station_interacted)
+	EventBus.time_updated.connect(_on_time_updated)
+	EventBus.phase_changed.connect(_on_phase_changed)
+	EventBus.shield_expired.connect(_on_shield_expired)
+	EventBus.shelter_damaged.connect(_on_shelter_damaged)
+	EventBus.shelter_repaired.connect(_on_shelter_repaired)
+	EventBus.game_over_triggered.connect(_on_game_over_triggered)
 
 
 func _exit_tree() -> void:
@@ -83,6 +105,18 @@ func _exit_tree() -> void:
 		EventBus.equipped_item_changed.disconnect(_on_equipped_item_changed)
 	if EventBus.station_interacted.is_connected(_on_station_interacted):
 		EventBus.station_interacted.disconnect(_on_station_interacted)
+	if EventBus.time_updated.is_connected(_on_time_updated):
+		EventBus.time_updated.disconnect(_on_time_updated)
+	if EventBus.phase_changed.is_connected(_on_phase_changed):
+		EventBus.phase_changed.disconnect(_on_phase_changed)
+	if EventBus.shield_expired.is_connected(_on_shield_expired):
+		EventBus.shield_expired.disconnect(_on_shield_expired)
+	if EventBus.shelter_damaged.is_connected(_on_shelter_damaged):
+		EventBus.shelter_damaged.disconnect(_on_shelter_damaged)
+	if EventBus.shelter_repaired.is_connected(_on_shelter_repaired):
+		EventBus.shelter_repaired.disconnect(_on_shelter_repaired)
+	if EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
+		EventBus.game_over_triggered.disconnect(_on_game_over_triggered)
 
 
 func set_crafting_system(crafting_sys: Node) -> void:
@@ -90,7 +124,7 @@ func set_crafting_system(crafting_sys: Node) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _active_modal_type.is_empty():
+	if _is_game_over or _active_modal_type.is_empty():
 		return
 	if event is InputEventKey:
 		var key_ev: InputEventKey = event as InputEventKey
@@ -109,12 +143,14 @@ func _build_hud() -> void:
 
 	_build_crosshair(_root_control)
 	_build_hover_prompt(_root_control)
+	_build_repair_progress_bar(_root_control)
 	_build_top_left_panel(_root_control)
 	_build_top_right_controls_hint(_root_control)
 	_build_bottom_left_survival_panel(_root_control)
 	_build_bottom_center_hotbar_and_resources(_root_control)
 	_build_toast_area(_root_control)
 	_build_modal_overlay(_root_control)
+	_build_game_over_overlay(_root_control)
 
 
 func _create_cjk_theme() -> Theme:
@@ -181,6 +217,54 @@ func _build_hover_prompt(parent: Control) -> void:
 	_hover_panel.add_child(_hover_label)
 
 
+func _build_repair_progress_bar(parent: Control) -> void:
+	_repair_panel = PanelContainer.new()
+	_repair_panel.name = "RepairProgressPanel"
+	_repair_panel.anchor_left = 0.5
+	_repair_panel.anchor_right = 0.5
+	_repair_panel.anchor_top = 0.5
+	_repair_panel.anchor_bottom = 0.5
+	_repair_panel.offset_left = 0.0
+	_repair_panel.offset_right = 0.0
+	_repair_panel.offset_top = 66.0
+	_repair_panel.offset_bottom = 66.0
+	_repair_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_repair_panel.grow_vertical = Control.GROW_DIRECTION_END
+	_repair_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_repair_panel.add_theme_stylebox_override("panel", _create_compact_panel_style(Color(0.07, 0.12, 0.14, 0.86)))
+	_repair_panel.visible = false
+	parent.add_child(_repair_panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 4)
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_repair_panel.add_child(vbox)
+
+	_repair_label = _create_status_label("RepairProgressLabel", "正在修补庇护所...", Color(0.56, 0.94, 0.76), 13)
+	_repair_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(_repair_label)
+
+	_repair_bar = ProgressBar.new()
+	_repair_bar.name = "RepairProgressBar"
+	_repair_bar.min_value = 0.0
+	_repair_bar.max_value = 1.0
+	_repair_bar.value = 0.0
+	_repair_bar.show_percentage = false
+	_repair_bar.custom_minimum_size = Vector2(200.0, 10.0)
+	_repair_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var bg_style := StyleBoxFlat.new()
+	bg_style.bg_color = Color(0.14, 0.18, 0.22, 0.95)
+	bg_style.set_corner_radius_all(3)
+	_repair_bar.add_theme_stylebox_override("background", bg_style)
+
+	var fill_style := StyleBoxFlat.new()
+	fill_style.bg_color = Color(0.36, 0.88, 0.64)
+	fill_style.set_corner_radius_all(3)
+	_repair_bar.add_theme_stylebox_override("fill", fill_style)
+	vbox.add_child(_repair_bar)
+
+
 func _build_top_left_panel(parent: Control) -> void:
 	var panel := PanelContainer.new()
 	panel.name = "StatusPanel"
@@ -199,10 +283,11 @@ func _build_top_left_panel(parent: Control) -> void:
 	var lv0_name: String = String(lv0_cfg.get("name", "破旧的小木屋"))
 	var lv0_hp: int = int(lv0_cfg.get("max_durability", 100))
 	var lv0_def: int = int(lv0_cfg.get("defense", 0))
+	_current_shelter_defense = lv0_def
 
 	_day_label = _create_status_label(
 		"DayLabel",
-		"第 %d 天 · %s" % [Config.INITIAL_DAY, Config.INITIAL_DAY_PHASE_TEXT],
+		"第 %d 天 · %s (06:00)" % [Config.INITIAL_DAY, Config.INITIAL_DAY_PHASE_TEXT],
 		Color(0.96, 0.97, 0.98),
 		17
 	)
@@ -223,6 +308,26 @@ func _build_top_left_panel(parent: Control) -> void:
 		14
 	)
 	vbox.add_child(_shelter_stats_label)
+
+	_shelter_hp_bar = ProgressBar.new()
+	_shelter_hp_bar.name = "ShelterHpBar"
+	_shelter_hp_bar.min_value = 0.0
+	_shelter_hp_bar.max_value = float(lv0_hp)
+	_shelter_hp_bar.value = float(lv0_hp)
+	_shelter_hp_bar.show_percentage = false
+	_shelter_hp_bar.custom_minimum_size = Vector2(214.0, 9.0)
+	_shelter_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var sh_bg := StyleBoxFlat.new()
+	sh_bg.bg_color = Color(0.15, 0.18, 0.22, 0.94)
+	sh_bg.set_corner_radius_all(3)
+	_shelter_hp_bar.add_theme_stylebox_override("background", sh_bg)
+
+	var sh_fill := StyleBoxFlat.new()
+	sh_fill.bg_color = Color(0.36, 0.80, 0.62)
+	sh_fill.set_corner_radius_all(3)
+	_shelter_hp_bar.add_theme_stylebox_override("fill", sh_fill)
+	vbox.add_child(_shelter_hp_bar)
 
 	_shield_label = _create_status_label(
 		"ShieldLabel",
@@ -260,7 +365,7 @@ func _build_top_right_controls_hint(parent: Control) -> void:
 
 	_controls_label = _create_status_label(
 		"ControlsHintLabel",
-		"WASD 移动 | Space 跳跃 | 左键 采集/攻击 | E 交互/开关门 | Q/滚轮 切装备 | Esc 释放鼠标\n1 喝水 | 2 吃面包 | 3 吃烤肉 | F7 发测试物资 | F8 扣饥饿/口渴 | F9 回满并补物资",
+		"WASD 移动 | Space 跳跃 | 左键 采集/攻击 | E 交互/开关门 | 按住 E 屋内修补 | Q/滚轮 切装备 | Esc 释放鼠标\n1 喝水 | 2 吃面包 | 3 吃烤肉 | T 下一时段 | F11 跳至第4天黄昏 | F7 发物资 | F8 扣状态 | F9 回满",
 		Color(0.86, 0.90, 0.93),
 		13
 	)
@@ -394,7 +499,7 @@ func _build_bottom_center_hotbar_and_resources(parent: Control) -> void:
 	_cooked_meat_slot_label = _create_status_label("CookedMeatSlotLabel", "[3] 烤肉 x0", Color(0.58, 0.62, 0.66), 14)
 	quick_hbox.add_child(_cooked_meat_slot_label)
 
-	# 资源统计条（木材、石块、铁矿石、兔肉、鸡肉、毛皮、羽毛）
+	# 资源统计条（木材、石块、铁矿石、兔肉、鸡肉、毛皮、羽毛、兽牙）
 	var res_panel := PanelContainer.new()
 	res_panel.name = "ResourceBarPanel"
 	res_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -404,7 +509,7 @@ func _build_bottom_center_hotbar_and_resources(parent: Control) -> void:
 
 	_resource_summary_label = _create_status_label(
 		"ResourceSummaryLabel",
-		"木材 0  |  石块 0  |  铁矿石 0  |  兔肉 0  |  鸡肉 0  |  毛皮 0  |  羽毛 0",
+		"木材 0  |  石块 0  |  铁矿石 0  |  兔肉 0  |  鸡肉 0  |  毛皮 0  |  羽毛 0  |  兽牙 0",
 		Color(0.88, 0.92, 0.94),
 		14
 	)
@@ -489,8 +594,62 @@ func _build_modal_overlay(parent: Control) -> void:
 	outer_vbox.add_child(_modal_content_box)
 
 
+# ==============================================================================
+# Slice 4：简洁失败结算弹窗（庇护所被毁或玩家阵亡）
+# ==============================================================================
+func _build_game_over_overlay(parent: Control) -> void:
+	_game_over_backdrop = ColorRect.new()
+	_game_over_backdrop.name = "GameOverBackdrop"
+	_game_over_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_game_over_backdrop.color = Color(0.02, 0.03, 0.05, 0.78)
+	_game_over_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_game_over_backdrop.visible = false
+	parent.add_child(_game_over_backdrop)
+
+	var center := CenterContainer.new()
+	center.name = "GameOverCenter"
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_game_over_backdrop.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.name = "GameOverPanel"
+	panel.custom_minimum_size = Vector2(440.0, 0.0)
+	panel.add_theme_stylebox_override("panel", _create_modal_panel_style())
+	center.add_child(panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	panel.add_child(vbox)
+
+	var title_lbl := _create_status_label("GameOverTitle", "求生失败", Color(1.0, 0.40, 0.36), 24)
+	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title_lbl)
+
+	_game_over_reason_label = _create_status_label("GameOverReasonLabel", "庇护所已被野怪摧毁", Color(0.95, 0.92, 0.90), 16)
+	_game_over_reason_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_game_over_reason_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_game_over_reason_label)
+
+	_game_over_days_label = _create_status_label("GameOverDaysLabel", "存活至第 1 天", Color(0.76, 0.86, 0.94), 15)
+	_game_over_days_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(_game_over_days_label)
+
+	var restart_btn := _create_action_button("重新开始", Color(0.22, 0.54, 0.36), true)
+	restart_btn.name = "RestartButton"
+	restart_btn.custom_minimum_size = Vector2(180.0, 42.0)
+	restart_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	restart_btn.pressed.connect(_on_restart_pressed)
+	vbox.add_child(restart_btn)
+
+
+func _on_restart_pressed() -> void:
+	if is_inside_tree():
+		get_tree().reload_current_scene()
+
+
 func open_modal(modal_type: String) -> void:
-	if modal_type.is_empty():
+	if _is_game_over or modal_type.is_empty():
 		return
 	var was_open: bool = not _active_modal_type.is_empty()
 	_active_modal_type = modal_type
@@ -512,7 +671,7 @@ func close_modal() -> void:
 	_active_modal_type = ""
 	if _modal_backdrop != null:
 		_modal_backdrop.visible = false
-	if _crosshair_container != null:
+	if _crosshair_container != null and not _is_game_over:
 		_crosshair_container.visible = true
 	EventBus.ui_modal_toggled.emit(false)
 
@@ -742,11 +901,12 @@ func _populate_storage_modal() -> void:
 		int(inv.get("stone", 0)),
 		int(inv.get("iron_ore", 0)),
 	]
-	var line3: String = "生肉与素材：兔肉 x%d   |   鸡肉 x%d   |   毛皮 x%d   |   羽毛 x%d" % [
+	var line3: String = "生肉与素材：兔肉 x%d   |   鸡肉 x%d   |   毛皮 x%d   |   羽毛 x%d   |   兽牙 x%d" % [
 		int(inv.get("rabbit_meat", 0)),
 		int(inv.get("chicken_meat", 0)),
 		int(inv.get("fur", 0)),
 		int(inv.get("feather", 0)),
+		int(inv.get("fang", 0)),
 	]
 	inv_vbox.add_child(_create_status_label("InvLine1", line1, Color(0.88, 0.93, 0.97), 14))
 	inv_vbox.add_child(_create_status_label("InvLine2", line2, Color(0.88, 0.93, 0.97), 14))
@@ -896,14 +1056,50 @@ func _create_status_label(node_name: String, text_val: String, color: Color, fon
 # ==============================================================================
 func _on_safe_zone_changed(is_in_safe_zone: bool) -> void:
 	_is_in_safe_zone = is_in_safe_zone
+	_refresh_safe_zone_label()
+
+
+func _refresh_safe_zone_label() -> void:
 	if _safe_zone_label == null:
 		return
-	if is_in_safe_zone:
-		_safe_zone_label.text = SAFE_ZONE_IN_TEXT
+	if _is_in_safe_zone:
+		_safe_zone_label.text = INDOOR_SAFE_IN_TEXT if _is_shield_expired else SAFE_ZONE_IN_TEXT
 		_safe_zone_label.add_theme_color_override("font_color", SAFE_ZONE_IN_COLOR)
 	else:
-		_safe_zone_label.text = SAFE_ZONE_OUT_TEXT
+		_safe_zone_label.text = INDOOR_SAFE_OUT_TEXT if _is_shield_expired else SAFE_ZONE_OUT_TEXT
 		_safe_zone_label.add_theme_color_override("font_color", SAFE_ZONE_OUT_COLOR)
+
+
+func _on_time_updated(day: int, hour: float, phase: String) -> void:
+	_current_day = day
+	var hh: int = int(floorf(hour)) % 24
+	var mm: int = int(floorf((hour - floorf(hour)) * 60.0)) % 60
+	if _day_label != null:
+		_day_label.text = "第 %d 天 · %s (%02d:%02d)" % [day, Config.get_phase_display_name(phase), hh, mm]
+		var day_col: Color = Color(0.96, 0.97, 0.98)
+		if phase == "dusk":
+			day_col = Color(1.0, 0.74, 0.44)
+		elif phase == "night":
+			day_col = Color(0.72, 0.80, 1.0)
+		_day_label.add_theme_color_override("font_color", day_col)
+
+	if not _is_shield_expired and _shield_label != null:
+		var remain: int = maxi(0, Config.SHIELD_DURATION_DAYS - day + 1)
+		if remain > 0:
+			_shield_label.text = "新手保护罩：剩余 %d 天" % remain
+			_shield_label.add_theme_color_override("font_color", Color(0.62, 0.87, 1.0))
+
+
+func _on_phase_changed(_day: int, _new_phase: String) -> void:
+	pass
+
+
+func _on_shield_expired() -> void:
+	_is_shield_expired = true
+	if _shield_label != null:
+		_shield_label.text = "保护罩：已消散"
+		_shield_label.add_theme_color_override("font_color", Color(0.96, 0.44, 0.40))
+	_refresh_safe_zone_label()
 
 
 func _on_shelter_upgraded(new_level: int, shelter_data: Dictionary) -> void:
@@ -911,14 +1107,72 @@ func _on_shelter_upgraded(new_level: int, shelter_data: Dictionary) -> void:
 	var cur_hp: int = int(shelter_data.get("current_durability", shelter_data.get("max_durability", 100)))
 	var max_hp: int = int(shelter_data.get("max_durability", 100))
 	var def_val: int = int(shelter_data.get("defense", 0))
+	_current_shelter_defense = def_val
 
 	if _shelter_label != null:
 		_shelter_label.text = "庇护所：Lv%d %s" % [new_level, s_name]
-	if _shelter_stats_label != null:
-		_shelter_stats_label.text = "耐久：%d/%d  |  防御：%d" % [cur_hp, max_hp, def_val]
+	_update_shelter_hp_display(cur_hp, max_hp)
 
 	if not _active_modal_type.is_empty():
 		_rebuild_modal_content()
+
+
+func _on_shelter_damaged(_raw_atk: int, _actual_dmg: int, current_hp: int, max_hp: int, _blocked: bool) -> void:
+	_update_shelter_hp_display(current_hp, max_hp)
+
+
+func _on_shelter_repaired(_repaired_amount: int, current_hp: int, max_hp: int) -> void:
+	_update_shelter_hp_display(current_hp, max_hp)
+
+
+func _update_shelter_hp_display(cur_hp: int, max_hp: int) -> void:
+	if _shelter_stats_label != null:
+		_shelter_stats_label.text = "耐久：%d/%d  |  防御：%d" % [cur_hp, max_hp, _current_shelter_defense]
+	if _shelter_hp_bar != null:
+		_shelter_hp_bar.max_value = float(maxi(1, max_hp))
+		_shelter_hp_bar.value = float(clampi(cur_hp, 0, max_hp))
+		var ratio: float = float(cur_hp) / float(maxi(1, max_hp))
+		var fill_sb: StyleBoxFlat = _shelter_hp_bar.get_theme_stylebox("fill") as StyleBoxFlat
+		if fill_sb != null:
+			if ratio <= 0.30:
+				fill_sb.bg_color = Color(0.92, 0.30, 0.28)
+			elif ratio <= 0.65:
+				fill_sb.bg_color = Color(0.92, 0.68, 0.26)
+			else:
+				fill_sb.bg_color = Color(0.36, 0.80, 0.62)
+
+
+func _on_game_over_triggered(reason: String) -> void:
+	_is_game_over = true
+	_last_game_over_reason = reason
+	if not _active_modal_type.is_empty():
+		_active_modal_type = ""
+		if _modal_backdrop != null:
+			_modal_backdrop.visible = false
+	if _crosshair_container != null:
+		_crosshair_container.visible = false
+	if _hover_panel != null:
+		_hover_panel.visible = false
+	set_repair_progress(false, 0.0, "")
+	if _game_over_reason_label != null:
+		_game_over_reason_label.text = reason
+	if _game_over_days_label != null:
+		_game_over_days_label.text = "存活至第 %d 天" % _current_day
+	if _game_over_backdrop != null:
+		_game_over_backdrop.visible = true
+
+
+func set_repair_progress(active: bool, ratio: float, label_text: String = "") -> void:
+	if _repair_panel == null:
+		return
+	_repair_panel.visible = active and not _is_game_over
+	if not active:
+		return
+	if _repair_bar != null:
+		_repair_bar.value = clampf(ratio, 0.0, 1.0)
+	if _repair_label != null and not label_text.is_empty():
+		_repair_label.text = label_text
+	_repair_panel.reset_size()
 
 
 func _on_equipped_item_changed(item_id: String) -> void:
@@ -975,7 +1229,7 @@ func _on_inventory_changed(inventory: Dictionary) -> void:
 		)
 
 	if _resource_summary_label != null:
-		_resource_summary_label.text = "木材 %d  |  石块 %d  |  铁矿石 %d  |  兔肉 %d  |  鸡肉 %d  |  毛皮 %d  |  羽毛 %d" % [
+		_resource_summary_label.text = "木材 %d  |  石块 %d  |  铁矿石 %d  |  兔肉 %d  |  鸡肉 %d  |  毛皮 %d  |  羽毛 %d  |  兽牙 %d" % [
 			int(inventory.get("wood", 0)),
 			int(inventory.get("stone", 0)),
 			int(inventory.get("iron_ore", 0)),
@@ -983,6 +1237,7 @@ func _on_inventory_changed(inventory: Dictionary) -> void:
 			int(inventory.get("chicken_meat", 0)),
 			int(inventory.get("fur", 0)),
 			int(inventory.get("feather", 0)),
+			int(inventory.get("fang", 0)),
 		]
 
 	if not _active_modal_type.is_empty():
@@ -990,7 +1245,7 @@ func _on_inventory_changed(inventory: Dictionary) -> void:
 
 
 func _on_target_hovered(target_info: Dictionary) -> void:
-	var valid: bool = bool(target_info.get("valid", false)) and _active_modal_type.is_empty()
+	var valid: bool = bool(target_info.get("valid", false)) and _active_modal_type.is_empty() and not _is_game_over
 	if _crosshair_dot != null:
 		_crosshair_dot.color = CROSSHAIR_HOVER_COLOR if valid else CROSSHAIR_DEFAULT_COLOR
 	if _hover_panel == null or _hover_label == null:
@@ -1005,7 +1260,12 @@ func _on_target_hovered(target_info: Dictionary) -> void:
 	var action_text: String = String(target_info.get("action", "交互"))
 	var target_name: String = String(target_info.get("name", "目标"))
 
-	if kind == "station" or kind == "door":
+	if kind == "repair":
+		var cost_text: String = String(target_info.get("cost_text", "消耗 1 木材"))
+		_hover_label.text = "[按住 E] %s（%s）" % [action_text, cost_text]
+	elif kind == "info_only":
+		_hover_label.text = target_name
+	elif kind == "station" or kind == "door":
 		var key_text: String = String(target_info.get("prompt_key", "E"))
 		_hover_label.text = "[%s] %s %s" % [key_text, action_text, target_name]
 	else:
@@ -1040,6 +1300,8 @@ func _on_toast_requested(message: String, tone: String) -> void:
 			text_color = Color(0.46, 0.88, 1.0)
 		"warn":
 			text_color = Color(1.0, 0.72, 0.34)
+		"danger":
+			text_color = Color(1.0, 0.38, 0.34)
 
 	var toast_label := _create_status_label("ToastLabel", message, text_color, 14)
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1051,6 +1313,14 @@ func _on_toast_requested(message: String, tone: String) -> void:
 		tween.tween_interval(1.45)
 		tween.tween_property(toast_panel, "modulate:a", 0.0, 0.55)
 		tween.tween_callback(toast_panel.queue_free)
+
+
+func get_day_label_text() -> String:
+	return _day_label.text if _day_label != null else ""
+
+
+func get_shield_label_text() -> String:
+	return _shield_label.text if _shield_label != null else ""
 
 
 func get_safe_zone_label_text() -> String:
@@ -1075,6 +1345,18 @@ func get_hover_prompt_text() -> String:
 
 func is_hover_prompt_visible() -> bool:
 	return _hover_panel.visible if _hover_panel != null else false
+
+
+func is_repair_bar_visible() -> bool:
+	return _repair_panel.visible if _repair_panel != null else false
+
+
+func is_game_over_visible() -> bool:
+	return _game_over_backdrop.visible if _game_over_backdrop != null else false
+
+
+func get_game_over_reason_text() -> String:
+	return _last_game_over_reason
 
 
 func get_last_toast_text() -> String:

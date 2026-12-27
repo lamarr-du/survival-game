@@ -8,6 +8,8 @@ const InteractableScript = preload("res://scripts/world/shelter_interactable.gd"
 
 const FLOOR_TOP_Y: float = 0.02
 
+static var _shared_damage_flash_mat: StandardMaterial3D
+
 var current_level: int = 0
 var max_durability: int = 100
 var current_durability: int = 100
@@ -19,28 +21,54 @@ var _functional_mounts: Node3D
 var _materials: Dictionary = {}
 var _station_nodes: Dictionary = {}
 var _station_footprints: Array[Rect2] = []
+var _wall_meshes: Array[MeshInstance3D] = []
+var _wall_flash_timer: float = 0.0
 var _campfire_light: OmniLight3D
 var _campfire_flames: Array[MeshInstance3D] = []
 var _campfire_pulse_time: float = 0.0
+var _is_game_over: bool = false
 
 
 func _ready() -> void:
+	add_to_group("shelter_manager")
 	_init_shared_materials()
 	build_shelter(0, null, false)
+	if not EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
+		EventBus.game_over_triggered.connect(_on_game_over_triggered)
+
+
+func _exit_tree() -> void:
+	if EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
+		EventBus.game_over_triggered.disconnect(_on_game_over_triggered)
+
+
+func _on_game_over_triggered(_reason: String) -> void:
+	_is_game_over = true
 
 
 func _process(delta: float) -> void:
-	if _campfire_light == null or not is_instance_valid(_campfire_light):
+	var keep_processing: bool = false
+
+	if _wall_flash_timer > 0.0:
+		_wall_flash_timer -= delta
+		if _wall_flash_timer <= 0.0:
+			_set_wall_damage_flash(false)
+		else:
+			keep_processing = true
+
+	if _campfire_light != null and is_instance_valid(_campfire_light):
+		keep_processing = true
+		_campfire_pulse_time += delta * 5.2
+		var pulse: float = sin(_campfire_pulse_time) * 0.10 + sin(_campfire_pulse_time * 2.3) * 0.05
+		_campfire_light.light_energy = 1.18 + pulse
+		for idx: int in range(_campfire_flames.size()):
+			var flame: MeshInstance3D = _campfire_flames[idx]
+			if is_instance_valid(flame):
+				var phase: float = _campfire_pulse_time * 1.4 + float(idx) * 1.3
+				flame.scale = Vector3(1.0 + sin(phase) * 0.08, 1.0 + cos(phase * 1.3) * 0.14, 1.0 + sin(phase) * 0.08)
+
+	if not keep_processing:
 		set_process(false)
-		return
-	_campfire_pulse_time += delta * 5.2
-	var pulse: float = sin(_campfire_pulse_time) * 0.10 + sin(_campfire_pulse_time * 2.3) * 0.05
-	_campfire_light.light_energy = 1.18 + pulse
-	for idx: int in range(_campfire_flames.size()):
-		var flame: MeshInstance3D = _campfire_flames[idx]
-		if is_instance_valid(flame):
-			var phase: float = _campfire_pulse_time * 1.4 + float(idx) * 1.3
-			flame.scale = Vector3(1.0 + sin(phase) * 0.08, 1.0 + cos(phase * 1.3) * 0.14, 1.0 + sin(phase) * 0.08)
 
 
 func _init_shared_materials() -> void:
@@ -91,6 +119,8 @@ func build_shelter(level: int = 0, player: Node3D = null, emit_upgrade_signal: b
 
 	_station_nodes.clear()
 	_station_footprints.clear()
+	_wall_meshes.clear()
+	_wall_flash_timer = 0.0
 	_campfire_light = null
 	_campfire_flames.clear()
 	set_process(false)
@@ -215,9 +245,10 @@ func _build_lv0_shabby_cabin(cfg: Dictionary) -> void:
 		var mat_key: String = "wood_weathered" if (b_idx % 2 == 0) else "wood_main"
 		_add_box_mesh(visuals_root, "RoofBoard_%d" % b_idx, Vector3(board_step - gap, 0.07, roof_span), Vector3(bx, roof_y + 0.02, 0.0), _materials[mat_key])
 
-	# 6. 初始物资木箱占位（不可交互）与室内升级木牌（按 E 打开升级面板）
+	# 6. 初始物资木箱占位（不可交互）、室内升级木牌与核心修补柱
 	_build_initial_supplies_crate_placeholder(physics_body, visuals_root, half_in)
 	_build_upgrade_board(half_in)
+	_build_repair_pillar(half_in)
 
 
 # ==============================================================================
@@ -305,8 +336,9 @@ func _build_upgraded_shelter(cfg: Dictionary, tier: int) -> void:
 	# 6. 可开关木门（Lv1 起）
 	_build_operable_door(door_width, door_height, wall_center_offset, tier)
 
-	# 7. 固定升级木牌（全等级）
+	# 7. 固定升级木牌与核心修补柱（全等级）
 	_build_upgrade_board(half_in)
+	_build_repair_pillar(half_in)
 
 	# 8. 按等级严格落位核心功能区（每级只增 1 项核心交互点）
 	# Lv1+：基础工作台
@@ -343,9 +375,9 @@ func _build_styled_wall_x(
 
 	if tier == 1:
 		# Lv1 普通的小木屋：严密平整木墙 + 底座踢脚线 + 顶部压条
-		_add_box_mesh(parent, group_name + "_Solid", Vector3(width, height, wall_thick * 0.92), Vector3(cx, cy, z_pos), _materials["wood_clean"])
-		_add_box_mesh(parent, group_name + "_BaseTrim", Vector3(width, 0.14, wall_thick + 0.04), Vector3(cx, y_min + 0.07, z_pos), _materials["wood_dark"])
-		_add_box_mesh(parent, group_name + "_TopTrim", Vector3(width, 0.12, wall_thick + 0.04), Vector3(cx, y_max - 0.06, z_pos), _materials["wood_dark"])
+		_add_wall_mesh(parent, group_name + "_Solid", Vector3(width, height, wall_thick * 0.92), Vector3(cx, cy, z_pos), _materials["wood_clean"])
+		_add_wall_mesh(parent, group_name + "_BaseTrim", Vector3(width, 0.14, wall_thick + 0.04), Vector3(cx, y_min + 0.07, z_pos), _materials["wood_dark"])
+		_add_wall_mesh(parent, group_name + "_TopTrim", Vector3(width, 0.12, wall_thick + 0.04), Vector3(cx, y_max - 0.06, z_pos), _materials["wood_dark"])
 	elif tier == 2:
 		# Lv2 坚固的小木屋：堆叠原木横梁墙体 + 加固立柱
 		var log_count: int = 9
@@ -353,8 +385,8 @@ func _build_styled_wall_x(
 		for idx: int in range(log_count):
 			var mat: Material = _materials["wood_log"] if (idx % 2 == 0) else _materials["wood_main"]
 			var bulge: float = 0.03 if (idx % 2 == 0) else -0.01
-			_add_box_mesh(parent, "%s_Log_%d" % [group_name, idx], Vector3(width + 0.04, step_h - 0.01, wall_thick + bulge), Vector3(cx, y_min + step_h * (float(idx) + 0.5), z_pos), mat)
-		_add_box_mesh(parent, group_name + "_MidBrace", Vector3(0.14, height, wall_thick + 0.06), Vector3(cx, cy, z_pos), _materials["wood_dark"])
+			_add_wall_mesh(parent, "%s_Log_%d" % [group_name, idx], Vector3(width + 0.04, step_h - 0.01, wall_thick + bulge), Vector3(cx, y_min + step_h * (float(idx) + 0.5), z_pos), mat)
+		_add_wall_mesh(parent, group_name + "_MidBrace", Vector3(0.14, height, wall_thick + 0.06), Vector3(cx, cy, z_pos), _materials["wood_dark"])
 	else:
 		# Lv3 普通的石屋：浅灰错缝石砌墙体 + 石材基座与檐口
 		var course_count: int = 7
@@ -362,9 +394,9 @@ func _build_styled_wall_x(
 		for idx: int in range(course_count):
 			var mat: Material = _materials["stone_wall_a"] if (idx % 2 == 0) else _materials["stone_wall_b"]
 			var depth_var: float = 0.02 if (idx % 2 == 0) else 0.0
-			_add_box_mesh(parent, "%s_Course_%d" % [group_name, idx], Vector3(width, step_h - 0.012, wall_thick + depth_var), Vector3(cx, y_min + step_h * (float(idx) + 0.5), z_pos), mat)
-		_add_box_mesh(parent, group_name + "_StonePlinth", Vector3(width + 0.04, 0.24, wall_thick + 0.07), Vector3(cx, y_min + 0.12, z_pos), _materials["stone_trim"])
-		_add_box_mesh(parent, group_name + "_StoneCornice", Vector3(width + 0.04, 0.14, wall_thick + 0.06), Vector3(cx, y_max - 0.07, z_pos), _materials["stone_trim"])
+			_add_wall_mesh(parent, "%s_Course_%d" % [group_name, idx], Vector3(width, step_h - 0.012, wall_thick + depth_var), Vector3(cx, y_min + step_h * (float(idx) + 0.5), z_pos), mat)
+		_add_wall_mesh(parent, group_name + "_StonePlinth", Vector3(width + 0.04, 0.24, wall_thick + 0.07), Vector3(cx, y_min + 0.12, z_pos), _materials["stone_trim"])
+		_add_wall_mesh(parent, group_name + "_StoneCornice", Vector3(width + 0.04, 0.14, wall_thick + 0.06), Vector3(cx, y_max - 0.07, z_pos), _materials["stone_trim"])
 
 
 func _build_styled_wall_z(
@@ -386,26 +418,26 @@ func _build_styled_wall_z(
 	var cy: float = y_min + height * 0.5
 
 	if tier == 1:
-		_add_box_mesh(parent, group_name + "_Solid", Vector3(wall_thick * 0.92, height, length), Vector3(x_pos, cy, cz), _materials["wood_clean"])
-		_add_box_mesh(parent, group_name + "_BaseTrim", Vector3(wall_thick + 0.04, 0.14, length), Vector3(x_pos, y_min + 0.07, cz), _materials["wood_dark"])
-		_add_box_mesh(parent, group_name + "_TopTrim", Vector3(wall_thick + 0.04, 0.12, length), Vector3(x_pos, y_max - 0.06, cz), _materials["wood_dark"])
+		_add_wall_mesh(parent, group_name + "_Solid", Vector3(wall_thick * 0.92, height, length), Vector3(x_pos, cy, cz), _materials["wood_clean"])
+		_add_wall_mesh(parent, group_name + "_BaseTrim", Vector3(wall_thick + 0.04, 0.14, length), Vector3(x_pos, y_min + 0.07, cz), _materials["wood_dark"])
+		_add_wall_mesh(parent, group_name + "_TopTrim", Vector3(wall_thick + 0.04, 0.12, length), Vector3(x_pos, y_max - 0.06, cz), _materials["wood_dark"])
 	elif tier == 2:
 		var log_count: int = 9
 		var step_h: float = height / float(log_count)
 		for idx: int in range(log_count):
 			var mat: Material = _materials["wood_log"] if (idx % 2 == 0) else _materials["wood_main"]
 			var bulge: float = 0.03 if (idx % 2 == 0) else -0.01
-			_add_box_mesh(parent, "%s_Log_%d" % [group_name, idx], Vector3(wall_thick + bulge, step_h - 0.01, length + 0.04), Vector3(x_pos, y_min + step_h * (float(idx) + 0.5), cz), mat)
-		_add_box_mesh(parent, group_name + "_MidBrace", Vector3(wall_thick + 0.06, height, 0.14), Vector3(x_pos, cy, cz), _materials["wood_dark"])
+			_add_wall_mesh(parent, "%s_Log_%d" % [group_name, idx], Vector3(wall_thick + bulge, step_h - 0.01, length + 0.04), Vector3(x_pos, y_min + step_h * (float(idx) + 0.5), cz), mat)
+		_add_wall_mesh(parent, group_name + "_MidBrace", Vector3(wall_thick + 0.06, height, 0.14), Vector3(x_pos, cy, cz), _materials["wood_dark"])
 	else:
 		var course_count: int = 7
 		var step_h: float = height / float(course_count)
 		for idx: int in range(course_count):
 			var mat: Material = _materials["stone_wall_a"] if (idx % 2 == 0) else _materials["stone_wall_b"]
 			var depth_var: float = 0.02 if (idx % 2 == 0) else 0.0
-			_add_box_mesh(parent, "%s_Course_%d" % [group_name, idx], Vector3(wall_thick + depth_var, step_h - 0.012, length), Vector3(x_pos, y_min + step_h * (float(idx) + 0.5), cz), mat)
-		_add_box_mesh(parent, group_name + "_StonePlinth", Vector3(wall_thick + 0.07, 0.24, length + 0.04), Vector3(x_pos, y_min + 0.12, cz), _materials["stone_trim"])
-		_add_box_mesh(parent, group_name + "_StoneCornice", Vector3(wall_thick + 0.06, 0.14, length + 0.04), Vector3(x_pos, y_max - 0.07, cz), _materials["stone_trim"])
+			_add_wall_mesh(parent, "%s_Course_%d" % [group_name, idx], Vector3(wall_thick + depth_var, step_h - 0.012, length), Vector3(x_pos, y_min + step_h * (float(idx) + 0.5), cz), mat)
+		_add_wall_mesh(parent, group_name + "_StonePlinth", Vector3(wall_thick + 0.07, 0.24, length + 0.04), Vector3(x_pos, y_min + 0.12, cz), _materials["stone_trim"])
+		_add_wall_mesh(parent, group_name + "_StoneCornice", Vector3(wall_thick + 0.06, 0.14, length + 0.04), Vector3(x_pos, y_max - 0.07, cz), _materials["stone_trim"])
 
 
 # ==============================================================================
@@ -428,6 +460,24 @@ func _build_upgrade_board(half_in: float) -> void:
 
 	_functional_mounts.add_child(board)
 	_station_nodes["upgrade"] = board
+
+
+func _build_repair_pillar(half_in: float) -> void:
+	var pillar: StaticBody3D = InteractableScript.new()
+	pillar.name = "ShelterRepairPillar"
+	pillar.configure_station("repair", "庇护所修补柱", "修补", false)
+	pillar.position = Vector3(0.0, FLOOR_TOP_Y, half_in - 0.12)
+
+	var col_h: float = 1.65
+	_add_box_collider(pillar, "RepairPillarCollision", Vector3(0.42, col_h, 0.26), Vector3(0.0, col_h * 0.5, -0.02))
+	var post_mat: Material = _materials["stone_trim"] if current_level >= 3 else _materials["wood_dark"]
+	_add_box_mesh(pillar, "RepairBeam", Vector3(0.24, 1.55, 0.14), Vector3(0.0, 0.775, 0.0), post_mat)
+	_add_box_mesh(pillar, "RepairBraceTop", Vector3(0.32, 0.12, 0.18), Vector3(0.0, 1.38, -0.02), _materials["iron_trim"])
+	_add_box_mesh(pillar, "RepairBraceMid", Vector3(0.30, 0.12, 0.18), Vector3(0.0, 0.86, -0.02), _materials["plaque_bg"])
+	_add_box_mesh(pillar, "RepairBraceBase", Vector3(0.32, 0.14, 0.18), Vector3(0.0, 0.07, -0.02), _materials["iron_trim"])
+
+	_functional_mounts.add_child(pillar)
+	_station_nodes["repair"] = pillar
 
 
 func _build_operable_door(door_width: float, door_height: float, wall_center_offset: float, tier: int) -> void:
@@ -603,10 +653,10 @@ func _build_drafty_plank_wall_x(
 		var plank_y: float = y_min + pitch * (float(idx) + 0.5)
 		var mat_key: String = "wood_main" if (idx % 2 == 0) else "wood_weathered"
 		var z_jitter: float = 0.008 if (idx % 3 == 0) else -0.006
-		_add_box_mesh(parent, "%s_%d" % [group_name, idx], Vector3(width, plank_h, plank_depth), Vector3(center_x, plank_y, z_pos + z_jitter), _materials[mat_key])
+		_add_wall_mesh(parent, "%s_%d" % [group_name, idx], Vector3(width, plank_h, plank_depth), Vector3(center_x, plank_y, z_pos + z_jitter), _materials[mat_key])
 
 	var batten_offset: float = 0.045 if z_pos > 0.0 else -0.045
-	_add_box_mesh(parent, "%s_Batten" % group_name, Vector3(0.08, height - 0.08, 0.06), Vector3(center_x, y_min + height * 0.5, z_pos - batten_offset), _materials["wood_dark"])
+	_add_wall_mesh(parent, "%s_Batten" % group_name, Vector3(0.08, height - 0.08, 0.06), Vector3(center_x, y_min + height * 0.5, z_pos - batten_offset), _materials["wood_dark"])
 
 
 func _build_drafty_plank_wall_z(
@@ -634,10 +684,10 @@ func _build_drafty_plank_wall_z(
 		var plank_y: float = y_min + pitch * (float(idx) + 0.5)
 		var mat_key: String = "wood_weathered" if (idx % 2 == 0) else "wood_main"
 		var x_jitter: float = 0.008 if (idx % 3 == 1) else -0.006
-		_add_box_mesh(parent, "%s_%d" % [group_name, idx], Vector3(plank_depth, plank_h, length), Vector3(x_pos + x_jitter, plank_y, center_z), _materials[mat_key])
+		_add_wall_mesh(parent, "%s_%d" % [group_name, idx], Vector3(plank_depth, plank_h, length), Vector3(x_pos + x_jitter, plank_y, center_z), _materials[mat_key])
 
 	var batten_offset: float = 0.045 if x_pos > 0.0 else -0.045
-	_add_box_mesh(parent, "%s_Batten" % group_name, Vector3(0.06, height - 0.08, 0.08), Vector3(x_pos - batten_offset, y_min + height * 0.5, center_z), _materials["wood_dark"])
+	_add_wall_mesh(parent, "%s_Batten" % group_name, Vector3(0.06, height - 0.08, 0.08), Vector3(x_pos - batten_offset, y_min + height * 0.5, center_z), _materials["wood_dark"])
 
 
 func _build_initial_supplies_crate_placeholder(
@@ -675,6 +725,17 @@ func _add_box_collider(parent: StaticBody3D, node_name: String, box_size: Vector
 	parent.add_child(col)
 
 
+func _add_wall_mesh(
+	parent: Node3D,
+	node_name: String,
+	box_size: Vector3,
+	pos: Vector3,
+	mat: Material
+) -> void:
+	var mesh_inst: MeshInstance3D = _add_box_mesh_returning(parent, node_name, box_size, pos, mat)
+	_wall_meshes.append(mesh_inst)
+
+
 func _add_box_mesh(
 	parent: Node3D,
 	node_name: String,
@@ -701,6 +762,110 @@ func _add_box_mesh_returning(
 	mesh_inst.position = pos
 	parent.add_child(mesh_inst)
 	return mesh_inst
+
+
+# ==============================================================================
+# Slice 4：夜间野怪攻屋破防结算、受击闪红反馈与屋内修补
+# ==============================================================================
+func apply_monster_attack(raw_atk: int, attacker_name: String = "") -> int:
+	if _is_game_over or raw_atk <= 0 or current_durability <= 0:
+		return 0
+	var actual_dmg: int = maxi(0, raw_atk - defense)
+	var blocked: bool = actual_dmg == 0
+	var src_name: String = attacker_name if not attacker_name.is_empty() else "夜间野怪"
+
+	if not blocked:
+		current_durability = maxi(0, current_durability - actual_dmg)
+		_trigger_wall_damage_flash()
+		EventBus.toast_requested.emit("庇护所受击 -%d（%s）" % [actual_dmg, src_name], "danger")
+	else:
+		EventBus.toast_requested.emit("未破防（0 伤害）— 防御已抵挡 %s" % src_name, "heal")
+
+	EventBus.shelter_damaged.emit(raw_atk, actual_dmg, current_durability, max_durability, blocked)
+	if current_durability <= 0:
+		_is_game_over = true
+		EventBus.game_over_triggered.emit("庇护所已被野怪摧毁")
+	return actual_dmg
+
+
+func _trigger_wall_damage_flash() -> void:
+	_set_wall_damage_flash(true)
+	_wall_flash_timer = 0.18
+	set_process(true)
+
+
+func _set_wall_damage_flash(enabled: bool) -> void:
+	var overlay: Material = _get_damage_flash_material() if enabled else null
+	for mesh_inst: MeshInstance3D in _wall_meshes:
+		if is_instance_valid(mesh_inst):
+			mesh_inst.material_overlay = overlay
+
+
+static func _get_damage_flash_material() -> StandardMaterial3D:
+	if _shared_damage_flash_mat == null:
+		_shared_damage_flash_mat = StandardMaterial3D.new()
+		_shared_damage_flash_mat.albedo_color = Color(1.0, 0.22, 0.18, 0.42)
+		_shared_damage_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_shared_damage_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return _shared_damage_flash_mat
+
+
+func get_repair_spec() -> Dictionary:
+	if current_level >= 3:
+		return {
+			"item_id": "stone",
+			"item_name": Config.get_item_name("stone"),
+			"cost": Config.SHELTER_REPAIR_STONE_COST,
+			"restore": Config.SHELTER_REPAIR_STONE_RESTORE,
+		}
+	return {
+		"item_id": "wood",
+		"item_name": Config.get_item_name("wood"),
+		"cost": Config.SHELTER_REPAIR_WOOD_COST,
+		"restore": Config.SHELTER_REPAIR_WOOD_RESTORE,
+	}
+
+
+func needs_repair() -> bool:
+	return current_durability < max_durability and current_durability > 0
+
+
+func try_repair_once(stats: Node, emit_missing_toast: bool = true) -> bool:
+	if _is_game_over or stats == null or not needs_repair():
+		return false
+	var spec: Dictionary = get_repair_spec()
+	var item_id: String = String(spec["item_id"])
+	var item_name: String = String(spec["item_name"])
+	var cost: int = int(spec["cost"])
+	var restore: int = int(spec["restore"])
+
+	if int(stats.get_item_count(item_id)) < cost:
+		if emit_missing_toast:
+			EventBus.toast_requested.emit("缺少%s，无法修补庇护所" % item_name, "warn")
+		return false
+
+	if not bool(stats.consume_items({item_id: cost})):
+		return false
+
+	var before_hp: int = current_durability
+	current_durability = mini(max_durability, current_durability + restore)
+	var repaired_amount: int = current_durability - before_hp
+	EventBus.shelter_repaired.emit(repaired_amount, current_durability, max_durability)
+	EventBus.toast_requested.emit(
+		"修补庇护所 +%d（消耗 %d %s，耐久 %d/%d）" % [repaired_amount, cost, item_name, current_durability, max_durability],
+		"heal"
+	)
+	return true
+
+
+func is_point_inside_interior(world_pos: Vector3) -> bool:
+	var half_in: float = get_interior_size() * 0.5 + 0.12
+	return absf(world_pos.x - global_position.x) <= half_in and absf(world_pos.z - global_position.z) <= half_in
+
+
+func get_outer_half_extent() -> float:
+	var wall_thick: float = float(_shelter_config.get("wall_thickness", 0.16))
+	return get_interior_size() * 0.5 + wall_thick
 
 
 ## 热替换升级后防卡墙保护：确保玩家不被新墙体或新功能台卡住

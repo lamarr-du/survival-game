@@ -5,6 +5,7 @@ extends Node3D
 const Config = preload("res://scripts/core/game_config.gd")
 const GatherableNodeScript = preload("res://scripts/world/gatherable_node.gd")
 const DayAnimalScript = preload("res://scripts/entities/day_animal.gd")
+const NightMonsterScript = preload("res://scripts/entities/night_monster.gd")
 
 const GROUND_SHADER_CODE: String = """
 shader_type spatial;
@@ -46,6 +47,7 @@ var _trees_root: Node3D
 var _rocks_root: Node3D
 var _iron_ores_root: Node3D
 var _animals_root: Node3D
+var _monsters_root: Node3D
 var _world_environment: WorldEnvironment
 var _sun_light: DirectionalLight3D
 var _spawned_tree_count: int = 0
@@ -53,15 +55,87 @@ var _spawned_rock_count: int = 0
 var _spawned_iron_ore_count: int = 0
 var _occupied_positions: Array[Vector2] = []
 
+var _trunk_mat: StandardMaterial3D
+var _foliage_mats: Array[StandardMaterial3D] = []
+var _rock_mats: Array[StandardMaterial3D] = []
+var _ore_base_mat: StandardMaterial3D
+var _ore_vein_mat: StandardMaterial3D
+var _ore_rust_mat: StandardMaterial3D
+var _regen_serial: int = 100
+var _pending_night_spawns: Array[Dictionary] = []
+var _is_night_spawning_active: bool = false
+var _night_elapsed: float = 0.0
+var _monster_serial: int = 0
+
 
 func _ready() -> void:
 	_occupied_positions.clear()
+	_init_shared_materials()
 	_build_daytime_atmosphere()
 	_build_ground()
 	_build_greybox_trees()
 	_build_gatherable_rocks()
 	_build_gatherable_iron_ores()
 	_build_day_animals()
+	_monsters_root = Node3D.new()
+	_monsters_root.name = "NightMonsters"
+	add_child(_monsters_root)
+
+	if not EventBus.day_started.is_connected(_on_day_started):
+		EventBus.day_started.connect(_on_day_started)
+	if not EventBus.phase_changed.is_connected(_on_phase_changed):
+		EventBus.phase_changed.connect(_on_phase_changed)
+	if not EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
+		EventBus.game_over_triggered.connect(_on_game_over_triggered)
+
+
+func _exit_tree() -> void:
+	if EventBus.day_started.is_connected(_on_day_started):
+		EventBus.day_started.disconnect(_on_day_started)
+	if EventBus.phase_changed.is_connected(_on_phase_changed):
+		EventBus.phase_changed.disconnect(_on_phase_changed)
+	if EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
+		EventBus.game_over_triggered.disconnect(_on_game_over_triggered)
+
+
+func _on_game_over_triggered(_reason: String) -> void:
+	_is_night_spawning_active = false
+	_pending_night_spawns.clear()
+
+
+func _init_shared_materials() -> void:
+	_trunk_mat = StandardMaterial3D.new()
+	_trunk_mat.albedo_color = Color(0.36, 0.25, 0.16)
+	_trunk_mat.roughness = 0.92
+
+	_foliage_mats.clear()
+	for col: Color in [Color(0.20, 0.42, 0.22), Color(0.24, 0.47, 0.24), Color(0.17, 0.37, 0.20)]:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = col
+		mat.roughness = 0.88
+		_foliage_mats.append(mat)
+
+	_rock_mats.clear()
+	for col: Color in [Color(0.47, 0.48, 0.50), Color(0.40, 0.42, 0.44), Color(0.55, 0.54, 0.52)]:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = col
+		mat.roughness = 0.94
+		_rock_mats.append(mat)
+
+	_ore_base_mat = StandardMaterial3D.new()
+	_ore_base_mat.albedo_color = Color(0.24, 0.27, 0.31)
+	_ore_base_mat.metallic = 0.62
+	_ore_base_mat.roughness = 0.56
+
+	_ore_vein_mat = StandardMaterial3D.new()
+	_ore_vein_mat.albedo_color = Color(0.40, 0.44, 0.50)
+	_ore_vein_mat.metallic = 0.80
+	_ore_vein_mat.roughness = 0.36
+
+	_ore_rust_mat = StandardMaterial3D.new()
+	_ore_rust_mat.albedo_color = Color(0.46, 0.28, 0.19)
+	_ore_rust_mat.metallic = 0.38
+	_ore_rust_mat.roughness = 0.78
 
 
 func _build_daytime_atmosphere() -> void:
@@ -154,22 +228,6 @@ func _build_greybox_trees() -> void:
 	_trees_root.name = "GreyboxTrees"
 	add_child(_trees_root)
 
-	var trunk_mat := StandardMaterial3D.new()
-	trunk_mat.albedo_color = Color(0.36, 0.25, 0.16)
-	trunk_mat.roughness = 0.92
-
-	var foliage_mats: Array[StandardMaterial3D] = []
-	var foliage_colors: Array[Color] = [
-		Color(0.20, 0.42, 0.22),
-		Color(0.24, 0.47, 0.24),
-		Color(0.17, 0.37, 0.20),
-	]
-	for col: Color in foliage_colors:
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = col
-		mat.roughness = 0.88
-		foliage_mats.append(mat)
-
 	var rng := RandomNumberGenerator.new()
 	rng.seed = Config.WORLD_LAYOUT_SEED
 
@@ -192,12 +250,12 @@ func _build_greybox_trees() -> void:
 
 		placed_positions.append(candidate)
 		_occupied_positions.append(candidate)
-		var foliage_mat: StandardMaterial3D = foliage_mats[placed_positions.size() % foliage_mats.size()]
+		var foliage_mat: StandardMaterial3D = _foliage_mats[placed_positions.size() % _foliage_mats.size()]
 		var tree_node: GatherableNodeScript = _create_gatherable_tree(
 			placed_positions.size(),
 			Vector3(candidate.x, 0.0, candidate.y),
 			rng,
-			trunk_mat,
+			_trunk_mat,
 			foliage_mat
 		)
 		_trees_root.add_child(tree_node)
@@ -284,18 +342,6 @@ func _build_gatherable_rocks() -> void:
 	_rocks_root.name = "GatherableRocks"
 	add_child(_rocks_root)
 
-	var rock_mats: Array[StandardMaterial3D] = []
-	var rock_colors: Array[Color] = [
-		Color(0.47, 0.48, 0.50),
-		Color(0.40, 0.42, 0.44),
-		Color(0.55, 0.54, 0.52),
-	]
-	for col: Color in rock_colors:
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = col
-		mat.roughness = 0.94
-		rock_mats.append(mat)
-
 	var rng := RandomNumberGenerator.new()
 	rng.seed = Config.WORLD_LAYOUT_SEED + 101
 
@@ -317,7 +363,7 @@ func _build_gatherable_rocks() -> void:
 			placed_count,
 			Vector3(preset.x, 0.0, preset.y),
 			rng,
-			rock_mats
+			_rock_mats
 		)
 		_rocks_root.add_child(rock_node)
 
@@ -341,7 +387,7 @@ func _build_gatherable_rocks() -> void:
 			placed_count,
 			Vector3(candidate.x, 0.0, candidate.y),
 			rng,
-			rock_mats
+			_rock_mats
 		)
 		_rocks_root.add_child(rock_node)
 
@@ -419,21 +465,6 @@ func _build_gatherable_iron_ores() -> void:
 	_iron_ores_root.name = "GatherableIronOres"
 	add_child(_iron_ores_root)
 
-	var ore_base_mat := StandardMaterial3D.new()
-	ore_base_mat.albedo_color = Color(0.24, 0.27, 0.31)
-	ore_base_mat.metallic = 0.62
-	ore_base_mat.roughness = 0.56
-
-	var ore_vein_mat := StandardMaterial3D.new()
-	ore_vein_mat.albedo_color = Color(0.40, 0.44, 0.50)
-	ore_vein_mat.metallic = 0.80
-	ore_vein_mat.roughness = 0.36
-
-	var ore_rust_mat := StandardMaterial3D.new()
-	ore_rust_mat.albedo_color = Color(0.46, 0.28, 0.19)
-	ore_rust_mat.metallic = 0.38
-	ore_rust_mat.roughness = 0.78
-
 	var rng := RandomNumberGenerator.new()
 	rng.seed = Config.WORLD_LAYOUT_SEED + 151
 
@@ -454,9 +485,9 @@ func _build_gatherable_iron_ores() -> void:
 			placed_count,
 			Vector3(preset.x, 0.0, preset.y),
 			rng,
-			ore_base_mat,
-			ore_vein_mat,
-			ore_rust_mat
+			_ore_base_mat,
+			_ore_vein_mat,
+			_ore_rust_mat
 		)
 		_iron_ores_root.add_child(ore_node)
 
@@ -477,9 +508,9 @@ func _build_gatherable_iron_ores() -> void:
 			placed_count,
 			Vector3(candidate.x, 0.0, candidate.y),
 			rng,
-			ore_base_mat,
-			ore_vein_mat,
-			ore_rust_mat
+			_ore_base_mat,
+			_ore_vein_mat,
+			_ore_rust_mat
 		)
 		_iron_ores_root.add_child(ore_node)
 
@@ -615,6 +646,230 @@ func _create_day_animal(level: int, node_name: String, pos_xz: Vector2, seed_val
 	return animal
 
 
+# ==============================================================================
+# Slice 4：每日 06:00 局部资源/动物再生与夜间野怪刷新波次
+# ==============================================================================
+func _process(delta: float) -> void:
+	if not _is_night_spawning_active or _pending_night_spawns.is_empty():
+		return
+	_night_elapsed += delta
+	var remaining: Array[Dictionary] = []
+	for entry: Dictionary in _pending_night_spawns:
+		if _night_elapsed >= float(entry.get("delay", 0.0)):
+			spawn_night_monster(int(entry.get("level", 1)), entry.get("pos", Vector2.ZERO) as Vector2)
+		else:
+			remaining.append(entry)
+	_pending_night_spawns = remaining
+
+
+func _on_day_started(new_day: int) -> void:
+	_is_night_spawning_active = false
+	_pending_night_spawns.clear()
+	_night_elapsed = 0.0
+	if new_day > Config.INITIAL_DAY:
+		_regenerate_daily_resources(new_day)
+
+
+func _on_phase_changed(day: int, new_phase: String) -> void:
+	if new_phase == "night":
+		_schedule_night_monster_wave(day)
+	else:
+		_is_night_spawning_active = false
+		_pending_night_spawns.clear()
+		_night_elapsed = 0.0
+
+
+func _schedule_night_monster_wave(day: int) -> void:
+	_pending_night_spawns.clear()
+	_night_elapsed = 0.0
+	_is_night_spawning_active = true
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Config.WORLD_LAYOUT_SEED + day * 977 + _monster_serial * 13
+
+	# Day 1-3: 3 只 Lv1 小野狗；Day 4: 4 只 Lv1 小野狗；Day 5+: 3 只 Lv1 小野狗 + 2 只 Lv2 成年野狗
+	var immediate_levels: Array[int] = []
+	var delayed_levels: Array[int] = []
+	if day <= 3:
+		immediate_levels = [1, 1]
+		delayed_levels = [1]
+	elif day == 4:
+		immediate_levels = [1, 1, 1]
+		delayed_levels = [1]
+	else:
+		immediate_levels = [1, 1, 2]
+		delayed_levels = [1, 2]
+
+	var used_angles: Array[float] = []
+	for lv: int in immediate_levels:
+		var pos_xz: Vector2 = _pick_night_spawn_position(rng, used_angles)
+		spawn_night_monster(lv, pos_xz)
+
+	var delay_cursor: float = 8.0
+	for lv: int in delayed_levels:
+		var pos_xz: Vector2 = _pick_night_spawn_position(rng, used_angles)
+		_pending_night_spawns.append({
+			"level": lv,
+			"pos": pos_xz,
+			"delay": delay_cursor,
+		})
+		delay_cursor += 5.0
+
+
+func _pick_night_spawn_position(rng: RandomNumberGenerator, used_angles: Array[float]) -> Vector2:
+	var best_angle: float = rng.randf_range(0.0, TAU)
+	for _attempt: int in range(16):
+		var cand: float = rng.randf_range(0.0, TAU)
+		var clear: bool = true
+		for prev: float in used_angles:
+			if absf(angle_difference(prev, cand)) < 0.55:
+				clear = false
+				break
+		if clear:
+			best_angle = cand
+			break
+	used_angles.append(best_angle)
+	var dist: float = rng.randf_range(Config.NIGHT_MONSTER_SPAWN_MIN_DIST, Config.NIGHT_MONSTER_SPAWN_MAX_DIST)
+	return Vector2(cos(best_angle) * dist, sin(best_angle) * dist)
+
+
+func spawn_night_monster(level: int, pos_xz: Vector2) -> NightMonsterScript:
+	if _monsters_root == null:
+		return null
+	_monster_serial += 1
+	var monster: NightMonsterScript = NightMonsterScript.new()
+	var prefix: String = "WildPup" if level == 1 else "AdultWildDog"
+	monster.name = "%s_%03d" % [prefix, _monster_serial]
+	monster.position = Vector3(pos_xz.x, 0.08, pos_xz.y)
+	monster.configure(level, Config.WORLD_LAYOUT_SEED + _monster_serial * 73)
+	_monsters_root.add_child(monster)
+	return monster
+
+
+func _regenerate_daily_resources(day_num: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Config.WORLD_LAYOUT_SEED + day_num * 541
+
+	var occupied: Array[Vector2] = _collect_active_occupied_positions()
+	var safe_min_r: float = maxf(Config.ANIMAL_MIN_DIST_FROM_CENTER, 8.2)
+	var regenerated_total: int = 0
+
+	# 1. 树木局部再生（约 35% 概率补回空缺，不超过初始上限）
+	var active_trees: int = _count_active_gatherables(_trees_root)
+	var missing_trees: int = maxi(0, Config.WORLD_TREE_COUNT - active_trees)
+	for _i: int in range(missing_trees):
+		if rng.randf() > Config.DAILY_REGEN_PROBABILITY:
+			continue
+		var pos_xz: Vector2 = _find_regen_position(rng, maxf(safe_min_r, Config.WORLD_TREE_MIN_DIST), Config.WORLD_TREE_MAX_DIST, occupied, Config.WORLD_TREE_MIN_SPACING)
+		if pos_xz != Vector2.ZERO:
+			_regen_serial += 1
+			occupied.append(pos_xz)
+			var foliage_mat: StandardMaterial3D = _foliage_mats[_regen_serial % _foliage_mats.size()]
+			var tree_node: GatherableNodeScript = _create_gatherable_tree(_regen_serial, Vector3(pos_xz.x, 0.0, pos_xz.y), rng, _trunk_mat, foliage_mat)
+			_trees_root.add_child(tree_node)
+			regenerated_total += 1
+
+	# 2. 碎石堆局部再生
+	var active_rocks: int = _count_active_gatherables(_rocks_root)
+	var missing_rocks: int = maxi(0, Config.WORLD_ROCK_COUNT - active_rocks)
+	for _i: int in range(missing_rocks):
+		if rng.randf() > Config.DAILY_REGEN_PROBABILITY:
+			continue
+		var pos_xz: Vector2 = _find_regen_position(rng, maxf(safe_min_r, Config.WORLD_ROCK_MIN_DIST), Config.WORLD_ROCK_MAX_DIST, occupied, Config.WORLD_ROCK_MIN_SPACING)
+		if pos_xz != Vector2.ZERO:
+			_regen_serial += 1
+			occupied.append(pos_xz)
+			var rock_node: GatherableNodeScript = _create_gatherable_rock(_regen_serial, Vector3(pos_xz.x, 0.0, pos_xz.y), rng, _rock_mats)
+			_rocks_root.add_child(rock_node)
+			regenerated_total += 1
+
+	# 3. 铁矿石局部再生
+	var active_ores: int = _count_active_gatherables(_iron_ores_root)
+	var missing_ores: int = maxi(0, Config.WORLD_IRON_ORE_COUNT - active_ores)
+	for _i: int in range(missing_ores):
+		if rng.randf() > Config.DAILY_REGEN_PROBABILITY:
+			continue
+		var pos_xz: Vector2 = _find_regen_position(rng, Config.WORLD_IRON_MIN_DIST, Config.WORLD_IRON_MAX_DIST, occupied, Config.WORLD_IRON_MIN_SPACING)
+		if pos_xz != Vector2.ZERO:
+			_regen_serial += 1
+			occupied.append(pos_xz)
+			var ore_node: GatherableNodeScript = _create_gatherable_iron_ore(_regen_serial, Vector3(pos_xz.x, 0.0, pos_xz.y), rng, _ore_base_mat, _ore_vein_mat, _ore_rust_mat)
+			_iron_ores_root.add_child(ore_node)
+			regenerated_total += 1
+
+	# 4. 白天小动物局部再生（小白兔 / 小鸡）
+	var rabbit_alive: int = 0
+	var chicken_alive: int = 0
+	for animal: DayAnimalScript in get_day_animals():
+		if animal.animal_level == 1:
+			rabbit_alive += 1
+		elif animal.animal_level == 2:
+			chicken_alive += 1
+
+	for _i: int in range(maxi(0, Config.WORLD_RABBIT_COUNT - rabbit_alive)):
+		if rng.randf() > Config.DAILY_REGEN_PROBABILITY:
+			continue
+		var pos_xz: Vector2 = _find_regen_position(rng, Config.ANIMAL_SPAWN_MIN_DIST, Config.ANIMAL_SPAWN_MAX_DIST, occupied, 2.4)
+		if pos_xz != Vector2.ZERO:
+			_regen_serial += 1
+			occupied.append(pos_xz)
+			_animals_root.add_child(_create_day_animal(1, "WhiteRabbit_%03d" % _regen_serial, pos_xz, rng.randi()))
+			regenerated_total += 1
+
+	for _i: int in range(maxi(0, Config.WORLD_CHICKEN_COUNT - chicken_alive)):
+		if rng.randf() > Config.DAILY_REGEN_PROBABILITY:
+			continue
+		var pos_xz: Vector2 = _find_regen_position(rng, Config.ANIMAL_SPAWN_MIN_DIST, Config.ANIMAL_SPAWN_MAX_DIST, occupied, 2.4)
+		if pos_xz != Vector2.ZERO:
+			_regen_serial += 1
+			occupied.append(pos_xz)
+			_animals_root.add_child(_create_day_animal(2, "Chicken_%03d" % _regen_serial, pos_xz, rng.randi()))
+			regenerated_total += 1
+
+	if regenerated_total > 0:
+		EventBus.toast_requested.emit("清晨林间资源与小动物已自然再生（+%d 处）" % regenerated_total, "info")
+
+
+func _collect_active_occupied_positions() -> Array[Vector2]:
+	var pts: Array[Vector2] = []
+	for root_node: Node3D in [_trees_root, _rocks_root, _iron_ores_root, _animals_root]:
+		if root_node == null:
+			continue
+		for child: Node in root_node.get_children():
+			if child is Node3D and not child.is_queued_for_deletion():
+				var pos: Vector3 = (child as Node3D).position
+				pts.append(Vector2(pos.x, pos.z))
+	return pts
+
+
+func _count_active_gatherables(root_node: Node3D) -> int:
+	if root_node == null:
+		return 0
+	var count: int = 0
+	for child: Node in root_node.get_children():
+		if child is GatherableNodeScript and not (child as GatherableNodeScript).is_depleted() and not child.is_queued_for_deletion():
+			count += 1
+	return count
+
+
+func _find_regen_position(
+	rng: RandomNumberGenerator,
+	min_dist: float,
+	max_dist: float,
+	occupied: Array[Vector2],
+	min_spacing: float
+) -> Vector2:
+	for _attempt: int in range(60):
+		var angle: float = rng.randf_range(0.0, TAU)
+		var dist: float = rng.randf_range(min_dist, max_dist)
+		var cand := Vector2(cos(angle) * dist, sin(angle) * dist)
+		if cand.y < -2.0 and cand.y > -12.0 and absf(cand.x) < 2.6:
+			continue
+		if not _is_too_close_to_list(cand, occupied, min_spacing):
+			return cand
+	return Vector2.ZERO
+
+
 func _is_too_close_to_list(candidate: Vector2, points: Array[Vector2], min_dist: float) -> bool:
 	for existing: Vector2 in points:
 		if existing.distance_to(candidate) < min_dist:
@@ -660,9 +915,27 @@ func get_day_animals() -> Array[DayAnimalScript]:
 	return result
 
 
+func get_monsters_root() -> Node3D:
+	return _monsters_root
+
+
+func get_night_monsters() -> Array[NightMonsterScript]:
+	var result: Array[NightMonsterScript] = []
+	if _monsters_root == null:
+		return result
+	for child: Node in _monsters_root.get_children():
+		if child is NightMonsterScript and not (child as NightMonsterScript).is_dead():
+			result.append(child as NightMonsterScript)
+	return result
+
+
 func get_ground_body() -> StaticBody3D:
 	return _ground_body
 
 
 func get_world_environment() -> WorldEnvironment:
 	return _world_environment
+
+
+func get_sun_light() -> DirectionalLight3D:
+	return _sun_light

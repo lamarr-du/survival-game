@@ -62,6 +62,15 @@ func get_interact_info() -> Dictionary:
 			"action": "关闭" if is_door_open else "打开",
 			"name": display_name,
 		}
+	if interact_type == "repair":
+		return {
+			"valid": true,
+			"kind": "repair_pillar",
+			"station_type": "repair",
+			"prompt_key": "按住 E",
+			"action": action_verb,
+			"name": display_name,
+		}
 	return {
 		"valid": true,
 		"kind": "station",
@@ -76,6 +85,8 @@ func interact(_interactor: Node = null) -> bool:
 	if interact_type == "door":
 		toggle_door()
 		return true
+	if interact_type == "repair":
+		return false
 	EventBus.station_interacted.emit(interact_type)
 	return true
 

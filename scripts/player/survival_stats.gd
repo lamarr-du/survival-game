@@ -16,17 +16,27 @@ var decay_enabled: bool = true
 var _last_emitted_health: float = -1.0
 var _last_emitted_hunger: float = -1.0
 var _last_emitted_thirst: float = -1.0
+var _is_game_over: bool = false
 
 
 func _ready() -> void:
 	_reset_initial_state()
 	if not EventBus.items_gained.is_connected(_on_items_gained):
 		EventBus.items_gained.connect(_on_items_gained)
+	if not EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
+		EventBus.game_over_triggered.connect(_on_game_over_triggered)
 
 
 func _exit_tree() -> void:
 	if EventBus.items_gained.is_connected(_on_items_gained):
 		EventBus.items_gained.disconnect(_on_items_gained)
+	if EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
+		EventBus.game_over_triggered.disconnect(_on_game_over_triggered)
+
+
+func _on_game_over_triggered(_reason: String) -> void:
+	_is_game_over = true
+	decay_enabled = false
 
 
 func _reset_initial_state() -> void:
@@ -36,10 +46,11 @@ func _reset_initial_state() -> void:
 	equipped_tool_id = Config.DEFAULT_EQUIPPED_TOOL
 	owned_tools = [Config.DEFAULT_EQUIPPED_TOOL]
 	inventory = Config.INITIAL_INVENTORY.duplicate()
+	_is_game_over = false
 
 
 func _process(delta: float) -> void:
-	if not decay_enabled:
+	if _is_game_over or not decay_enabled:
 		return
 
 	hunger = maxf(0.0, hunger - Config.HUNGER_DECAY_PER_SEC * delta)
@@ -52,9 +63,33 @@ func _process(delta: float) -> void:
 		hp_loss += Config.DEHYDRATION_HP_LOSS_PER_SEC * delta
 	if hp_loss > 0.0:
 		health = maxf(0.0, health - hp_loss)
+		if health <= 0.0:
+			_trigger_player_death()
+			return
 
 	if _should_emit_stats():
 		_emit_stats()
+
+
+func apply_damage(amount: float, source_name: String = "") -> void:
+	if _is_game_over or amount <= 0.0:
+		return
+	health = maxf(0.0, health - amount)
+	_emit_stats()
+	if not source_name.is_empty():
+		EventBus.toast_requested.emit("受到 %s 攻击：生命 -%d" % [source_name, int(roundf(amount))], "danger")
+	if health <= 0.0:
+		_trigger_player_death()
+
+
+func _trigger_player_death() -> void:
+	if _is_game_over:
+		return
+	_is_game_over = true
+	decay_enabled = false
+	health = 0.0
+	_emit_stats()
+	EventBus.game_over_triggered.emit("你倒在了灰雾荒原中")
 
 
 func _should_emit_stats() -> bool:
