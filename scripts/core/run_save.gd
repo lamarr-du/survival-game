@@ -36,7 +36,7 @@ static func capture(game: Node) -> Dictionary:
 	var door: Node = cabin.get_station_node("door")
 	var player: CharacterBody3D = game.player
 	var data := {
-		"version": VERSION, "clock": _fields(game.day_night_cycle, CLOCK),
+		"version": VERSION, "map_size": Config.WORLD_GROUND_SIZE, "clock": _fields(game.day_night_cycle, CLOCK),
 		"stats": _fields(game.survival_stats, STATS), "chat": _fields(game.chat_channel, CHAT),
 		"world": _fields(w, WORLD), "level": cabin.current_level, "hp": cabin.current_durability,
 		"door": door != null and door.is_door_open, "position": player.position,
@@ -115,6 +115,11 @@ static func _restore_world(w: Node, data: Dictionary) -> void:
 		if monster.is_boss:
 			EventBus.boss_hp_changed.emit(monster.display_name, monster.current_health, monster.max_health, true)
 	_apply(w, WORLD, data.world)
+	if not data.has("map_size"):
+		w.populate_outer_forest()
+		# 旧档在首批刷完后不再累计夜间秒数。
+		if w._is_night_spawning_active and w._pending_night_spawns.is_empty():
+			w._night_elapsed = (data.clock.day_elapsed_hours - 13.0) * Config.NIGHT_DURATION_SEC / 11.0
 	if w._tide_in_break:
 		EventBus.beast_tide_break_updated.emit(w._tide_break_timer, w._tide_wave_index + 1, w._tide_total_waves, true)
 	elif w._tide_active:

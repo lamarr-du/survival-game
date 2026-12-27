@@ -169,9 +169,9 @@ static func dress(parent: Node3D) -> void:
 	rng.seed = 78453
 	for kind in 4:
 		var instances: Array[Transform3D] = []
-		for i in [9500, 480, 950, 1150][kind]:
-			var x := rng.randf_range(-39, 39)
-			var z := rng.randf_range(-39, 39)
+		for i in [23000, 1250, 2400, 2900][kind]:
+			var x := rng.randf_range(1 - EXTENT, EXTENT - 1)
+			var z := rng.randf_range(1 - EXTENT, EXTENT - 1)
 			var d := Vector2(x, z).length()
 			var road := minf(maxf(absf(x - sin(z * 0.37) * smoothstep(3, 11, -z) * 2.6), z + 2), absf(z + 14 + sin(0.38 * x) * 1.7) + 0.43)
 			var patch := sin(x * 0.84 + z * 0.28) + cos(z * 1.2 - x * 0.48)
@@ -191,8 +191,8 @@ static func dress(parent: Node3D) -> void:
 	_build_ridge(parent)
 	for variant in 4:
 		var trees: Array[Transform3D] = []
-		for i in 70:
-			var pos := Vector3.RIGHT.rotated(Vector3.UP, TAU * (i + rng.randf()) / 70.0)
+		for i in 120:
+			var pos := Vector3.RIGHT.rotated(Vector3.UP, TAU * (i + rng.randf()) / 120.0)
 			pos *= rng.randf_range(EXTENT + 9.0, EXTENT + 24.0) / maxf(absf(pos.x), absf(pos.z))
 			pos.y = rng.randf_range(-2.0, 1.4)
 			var s := rng.randf_range(1.05, 2.9)

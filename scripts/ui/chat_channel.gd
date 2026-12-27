@@ -166,7 +166,7 @@ func _on_phase_changed(day: int, new_phase: String) -> void:
 
 	if day == 1 and new_phase == "dusk":
 		_run_script_once("day1_dusk", [
-			{"sender": "护士林敏", "content": "天突然变暗起雾了！外边林子里好像有亮红眼的野狗，天黑前必须退回保护罩里，千万别去招惹它们！", "type": "warning", "delay": 0.0},
+			{"sender": "护士林敏", "content": "天突然变暗起雾了！外边林子里好像有亮红眼的野狗，刚赶跑一拨又来一拨，快退回保护罩里！", "type": "warning", "delay": 0.0},
 		])
 	elif day == 3 and new_phase == "dusk":
 		_run_script_once("day3_dusk", [
@@ -284,7 +284,7 @@ func _on_victory_triggered(_stats_summary: Dictionary) -> void:
 func _on_endless_mode_entered() -> void:
 	_is_endless_mode = true
 	_run_script_once("endless_started", [
-		{"sender": "系统", "content": "【无尽模式已开启】迷雾荒原并未散去，每逢 7 的倍数夜晚（第 14、21、28 晚……）将迎来新一轮渐进兽潮，林间物资每日 06:00 继续局部再生。", "type": "system", "delay": 0.0},
+		{"sender": "系统", "content": "【无尽模式已开启】迷雾荒原并未散去，每逢 7 的倍数夜晚（第 14、21、28 晚……）将迎来新一轮渐进兽潮，林间物资每天清晨、上午十点和下午两点都有补充。", "type": "system", "delay": 0.0},
 		{"sender": "退伍兵老郑", "content": "活下来的人互帮互助吧，趁这几天把石块和烤肉补满，准备迎战下一轮七日兽潮！", "type": "player", "delay": 2.0},
 	])
 
@@ -293,7 +293,7 @@ func _trigger_day1_opening_script() -> void:
 	_run_script_once("day1_opening", [
 		{"sender": "系统", "content": "【区域通告】欢迎进入 %s 号迷雾荒原区域，当前存活 %d/%d。前 3 天庇护所享有新手保护罩，请善用白天采集物资。" % [Config.REGION_CODE, alive_survivors, total_survivors], "type": "system", "delay": 0.0},
 		{"sender": "程序员小陈", "content": "卧槽我刚还在工位改需求，一睁眼怎么出现在一间透风破木屋里了？！", "type": "player", "delay": 1.4},
-		{"sender": "修车老周", "content": "都别慌！先拿手里那把生锈手斧砍树采石攒基础物资，白天的小白兔和小鸡能追打弄点肉，天黑前千万别惹外面的野狗！", "type": "player", "delay": 3.0},
+		{"sender": "修车老周", "content": "都别慌！先拿手里那把生锈手斧砍树采石攒基础物资，白天的小白兔和小鸡能追打弄点肉，上午十点、下午两点林子里还会补一批，记得天黑前回屋！", "type": "player", "delay": 3.0},
 	])
 
 

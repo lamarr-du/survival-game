@@ -31,7 +31,7 @@ func _run() -> void:
 	var landscape: Script = load("res://scripts/assets/landscape.gd")
 	for i in 8:
 		var dir := Vector3.FORWARD.rotated(Vector3.UP, PI * i / 4.0)
-		p.position = dir * (36.5 / maxf(absf(dir.x), absf(dir.z)))
+		p.position = dir * ((Config.FOREST_LIMIT - 1.5) / maxf(absf(dir.x), absf(dir.z)))
 		p.position.y = landscape.altitude(p.position.x, p.position.z) + 0.15
 		p.look_at(p.position + dir)
 		p.velocity = Vector3.ZERO
@@ -44,7 +44,7 @@ func _run() -> void:
 				Input.action_release("jump")
 		Input.action_release("move_forward")
 		var edge := maxf(absf(p.position.x), absf(p.position.z))
-		check(edge > 37.4 and edge < Config.FOREST_LIMIT and p.position.y > 0, "边界 %d" % i)
+		check(edge > Config.FOREST_LIMIT - 0.6 and edge < Config.FOREST_LIMIT and p.position.y > 0, "边界 %d" % i)
 		if i == 0 and "--capture" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless":
 			await RenderingServer.frame_post_draw
 			root.get_texture().get_image().save_png("res://temp/continuity_ridge.png")

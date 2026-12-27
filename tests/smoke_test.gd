@@ -191,7 +191,7 @@ func _run_all_tests() -> void:
 
 	# 6. 校验灰盒世界树木、碎石堆与铁矿石数量、位置及低开销环境参数
 	var tree_count: int = world_builder.get_tree_count()
-	_assert_true(tree_count >= 15 and tree_count <= 25, "灰盒树数量应在 15-25 之间，实际=%d" % tree_count)
+	_assert_eq(tree_count, Config.WORLD_TREE_COUNT, "林地 tree 数量不符")
 	var sample_tree: StaticBody3D = null
 	var hover_tree: StaticBody3D = null
 	for tree_child: Node in world_builder.get_trees_root().get_children():
@@ -211,7 +211,7 @@ func _run_all_tests() -> void:
 				hover_tree = tree_body
 
 	var rock_count: int = world_builder.get_rock_count()
-	_assert_true(rock_count >= 10 and rock_count <= 15, "碎石堆数量应在 10-15 之间，实际=%d" % rock_count)
+	_assert_eq(rock_count, Config.WORLD_ROCK_COUNT, "林地 rock 数量不符")
 	var sample_rock: StaticBody3D = null
 	for rock_child: Node in world_builder.get_rocks_root().get_children():
 		var rock_body: StaticBody3D = rock_child as StaticBody3D
@@ -226,7 +226,7 @@ func _run_all_tests() -> void:
 				sample_rock = rock_body
 
 	var iron_count: int = world_builder.get_iron_ore_count()
-	_assert_true(iron_count >= 6 and iron_count <= 8, "铁矿石数量应在 6-8 之间，实际=%d" % iron_count)
+	_assert_eq(iron_count, Config.WORLD_IRON_ORE_COUNT, "林地 iron 数量不符")
 	var sample_iron: StaticBody3D = null
 	for iron_child: Node in world_builder.get_iron_ores_root().get_children():
 		var iron_body: StaticBody3D = iron_child as StaticBody3D
@@ -419,7 +419,7 @@ func _run_all_tests() -> void:
 	stats.debug_refill_all()
 	_assert_true(is_equal_approx(stats.get_health(), Config.MAX_HEALTH), "F9 回满后生命值应为 100")
 
-	# 12. Slice 2 回归：校验白天生物（5 只 Lv1 小白兔 + 5 只 Lv2 小鸡）、Layer 3 碰撞与击杀掉落
+	# 12. Slice 2 回归：校验白天生物（12 只 Lv1 小白兔 + 12 只 Lv2 小鸡）、Layer 3 碰撞与击杀掉落
 	var animals: Array = world_builder.get_day_animals()
 	var rabbits: Array[CharacterBody3D] = []
 	var chickens: Array[CharacterBody3D] = []
@@ -440,8 +440,8 @@ func _run_all_tests() -> void:
 			_assert_eq(animal.display_name, "Lv2 小鸡", "Lv2 白天生物显示名必须为 Lv2 小鸡")
 			chickens.append(animal)
 
-	_assert_eq(rabbits.size(), Config.WORLD_RABBIT_COUNT, "场景中应存在 5 只 Lv1 小白兔")
-	_assert_eq(chickens.size(), Config.WORLD_CHICKEN_COUNT, "场景中应存在 5 只 Lv2 小鸡")
+	_assert_eq(rabbits.size(), Config.WORLD_RABBIT_COUNT, "场景中应存在 12 只 Lv1 小白兔")
+	_assert_eq(chickens.size(), Config.WORLD_CHICKEN_COUNT, "场景中应存在 12 只 Lv2 小鸡")
 
 	if rabbits.size() > 0:
 		var target_rabbit: CharacterBody3D = rabbits[0]
@@ -1159,7 +1159,7 @@ func _check_presentation(world: Node3D, shield: Node3D, player: CharacterBody3D)
 	var surface := ground.get_node_or_null("GroundCollision") as CollisionShape3D
 	_assert_true(surface != null and surface.shape is HeightMapShape3D, "林地必须使用与网格同源的高度碰撞")
 	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
-	for xz: Vector2 in [Vector2(37, 11), Vector2(-36, 22), Vector2(5, -37), Vector2(-17, -36)]:
+	for xz: Vector2 in [Vector2(69, 11), Vector2(-69, 22), Vector2(5, -69), Vector2(-17, -69)]:
 		var p := Vector3(xz.x, 0.0, xz.y)
 		var ray := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 10, p + Vector3.DOWN * 10)
 		var hit := space.intersect_ray(ray)
