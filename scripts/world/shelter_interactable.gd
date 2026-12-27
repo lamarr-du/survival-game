@@ -93,6 +93,7 @@ func interact(_interactor: Node = null) -> bool:
 
 func toggle_door() -> void:
 	is_door_open = not is_door_open
+	EventBus.sound_requested.emit("door")
 	if _door_hinge_pivot == null:
 		return
 	var target_yaw_deg: float = _door_open_angle_deg if is_door_open else 0.0

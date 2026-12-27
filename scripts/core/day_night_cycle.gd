@@ -4,6 +4,7 @@ extends Node
 ## 严格适配 gl_compatibility：仅插值太阳/月光方向光、ProceduralSkyMaterial 与普通深度雾（Environment.FOG_MODE_DEPTH），
 ## 严禁开启 Volumetric Fog、SDFGI、SSAO 或新增带阴影动态光源。
 
+const P = preload("res://scripts/assets/palette_config.gd")
 const Config = preload("res://scripts/core/game_config.gd")
 
 var current_day: int = Config.INITIAL_DAY
@@ -265,140 +266,36 @@ func _apply_atmosphere_for_current_time() -> void:
 	if _world_environment == null or _world_environment.environment == null:
 		return
 	var env: Environment = _world_environment.environment
-	var sky_mat: ProceduralSkyMaterial = null
-	if env.sky != null and env.sky.sky_material is ProceduralSkyMaterial:
-		sky_mat = env.sky.sky_material as ProceduralSkyMaterial
-
-	# 始终显式锁定低开销设置，兼容 gl_compatibility
-	env.fog_enabled = true
-	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.volumetric_fog_enabled = false
-	env.sdfgi_enabled = false
-	env.ssao_enabled = false
-	env.ssr_enabled = false
-	env.glow_enabled = false
-
-	# 基础三段配色与参数
-	var day_sky_top := Color(0.40, 0.67, 0.92)
-	var day_sky_hor := Color(0.78, 0.84, 0.87)
-	var day_gnd_bot := Color(0.33, 0.40, 0.33)
-	var day_fog_col := Color(0.79, 0.83, 0.86)
-	var day_sun_col := Color(1.0, 0.95, 0.85)
-
-	var dusk_mid_sky_top := Color(0.38, 0.28, 0.44)
-	var dusk_mid_sky_hor := Color(0.92, 0.48, 0.28)
-	var dusk_mid_gnd_bot := Color(0.24, 0.19, 0.20)
-	var dusk_mid_fog_col := Color(0.64, 0.42, 0.36)
-	var dusk_mid_sun_col := Color(1.0, 0.54, 0.28)
-
-	var night_sky_top := Color(0.03, 0.05, 0.10)
-	var night_sky_hor := Color(0.06, 0.08, 0.14)
-	var night_gnd_bot := Color(0.03, 0.04, 0.06)
-	var night_fog_col := Color(0.05, 0.07, 0.11)
-	var night_moon_col := Color(0.50, 0.62, 0.86)
-
-	var sky_top: Color = day_sky_top
-	var sky_hor: Color = day_sky_hor
-	var gnd_bot: Color = day_gnd_bot
-	var fog_col: Color = day_fog_col
-	var fog_begin: float = 18.0
-	var fog_end: float = 55.0
-	var fog_density: float = 0.88
-	var ambient_energy: float = 0.58
-	var light_col: Color = day_sun_col
-	var light_energy: float = 1.25
-	var light_pitch_deg: float = -42.0
-	var light_yaw_deg: float = -34.0
-
-	if day_elapsed_hours < 12.0:
-		# 白天 06:00 - 18:00：轻快通透，能见度 45-60m，太阳高角度弧线移动
-		var t_day: float = clampf(day_elapsed_hours / 12.0, 0.0, 1.0)
-		var arc: float = sin(t_day * PI)
-		light_pitch_deg = lerpf(-22.0, -64.0, arc)
-		light_yaw_deg = lerpf(-72.0, 48.0, t_day)
-		light_energy = lerpf(0.95, 1.32, arc)
-		ambient_energy = lerpf(0.46, 0.62, arc)
-		fog_begin = lerpf(16.0, 20.0, arc)
-		fog_end = lerpf(48.0, 58.0, arc)
-		# 临近 18:00 前 10% 轻微暖化提示黄昏将至
-		if t_day > 0.88:
-			var pre_dusk: float = (t_day - 0.88) / 0.12
-			sky_hor = day_sky_hor.lerp(dusk_mid_sky_hor, pre_dusk * 0.35)
-			light_col = day_sun_col.lerp(dusk_mid_sun_col, pre_dusk * 0.4)
-			fog_col = day_fog_col.lerp(dusk_mid_fog_col, pre_dusk * 0.25)
-	elif day_elapsed_hours < 13.0:
-		# 黄昏 18:00 - 19:00（30s 急促过渡）：橘红 -> 灰紫 -> 暗雾收缩
-		var t_dusk: float = clampf(day_elapsed_hours - 12.0, 0.0, 1.0)
-		if t_dusk < 0.5:
-			var k: float = t_dusk * 2.0
-			sky_top = day_sky_top.lerp(dusk_mid_sky_top, k)
-			sky_hor = day_sky_hor.lerp(dusk_mid_sky_hor, k)
-			gnd_bot = day_gnd_bot.lerp(dusk_mid_gnd_bot, k)
-			fog_col = day_fog_col.lerp(dusk_mid_fog_col, k)
-			light_col = day_sun_col.lerp(dusk_mid_sun_col, k)
-			light_energy = lerpf(0.95, 0.68, k)
-			ambient_energy = lerpf(0.46, 0.34, k)
-			fog_begin = lerpf(16.0, 9.0, k)
-			fog_end = lerpf(48.0, 26.0, k)
-			light_pitch_deg = lerpf(-22.0, -10.0, k)
-			light_yaw_deg = lerpf(48.0, 62.0, k)
-		else:
-			var k: float = (t_dusk - 0.5) * 2.0
-			sky_top = dusk_mid_sky_top.lerp(night_sky_top, k)
-			sky_hor = dusk_mid_sky_hor.lerp(night_sky_hor, k)
-			gnd_bot = dusk_mid_gnd_bot.lerp(night_gnd_bot, k)
-			fog_col = dusk_mid_fog_col.lerp(night_fog_col, k)
-			light_col = dusk_mid_sun_col.lerp(night_moon_col, k)
-			light_energy = lerpf(0.68, 0.22, k)
-			ambient_energy = lerpf(0.34, 0.16, k)
-			fog_begin = lerpf(9.0, 3.2, k)
-			fog_end = lerpf(26.0, 12.5, k)
-			fog_density = lerpf(0.88, 0.96, k)
-			light_pitch_deg = lerpf(-10.0, -38.0, k)
-			light_yaw_deg = lerpf(62.0, -25.0, k)
-	else:
-		# 夜晚 19:00 - 次日 06:00：微弱冷月光 + 10m-14m 暗雾微恐压迫，临近黎明微亮
-		var t_night: float = clampf((day_elapsed_hours - 13.0) / 11.0, 0.0, 1.0)
-		sky_top = night_sky_top
-		sky_hor = night_sky_hor
-		gnd_bot = night_gnd_bot
-		fog_col = night_fog_col
-		light_col = night_moon_col
-		light_energy = 0.22
-		ambient_energy = 0.16
-		fog_begin = 3.2
-		fog_end = 12.5
-		fog_density = 0.96
-		light_pitch_deg = -38.0
-		light_yaw_deg = lerpf(-25.0, 20.0, t_night)
-
-		# 黎明前最后 8% 轻微转蓝灰过渡，衔接清晨 06:00
-		if t_night > 0.92:
-			var dawn_k: float = (t_night - 0.92) / 0.08
-			sky_top = night_sky_top.lerp(day_sky_top, dawn_k * 0.45)
-			sky_hor = night_sky_hor.lerp(day_sky_hor, dawn_k * 0.45)
-			fog_col = night_fog_col.lerp(day_fog_col, dawn_k * 0.45)
-			fog_begin = lerpf(3.2, 12.0, dawn_k)
-			fog_end = lerpf(12.5, 34.0, dawn_k)
-			light_energy = lerpf(0.22, 0.65, dawn_k)
-			ambient_energy = lerpf(0.16, 0.36, dawn_k)
-
-	if sky_mat != null:
-		sky_mat.sky_top_color = sky_top
-		sky_mat.sky_horizon_color = sky_hor
-		sky_mat.ground_bottom_color = gnd_bot
-		sky_mat.ground_horizon_color = sky_hor.lerp(gnd_bot, 0.25)
-
-	env.ambient_light_energy = ambient_energy
-	env.fog_light_color = fog_col
-	env.fog_depth_begin = fog_begin
-	env.fog_depth_end = fog_end
-	env.fog_density = fog_density
-
+	var sky := env.sky.sky_material as ProceduralSkyMaterial
+	var h := day_elapsed_hours
+	var day_arc := sin(PI * clampf(h / 12.0, 0.0, 1.0))
+	var sunset := smoothstep(10.5, 12.38, h)
+	var dawn := smoothstep(23.0, 24.0, h)
+	var night := smoothstep(12.46, 13.0, h)
+	var ramp: Array[Color] = []
+	for i in 5:
+		var tint: Color = P.DAY[i].lerp(P.DUSK[i], sunset).lerp(P.NIGHT[i], night)
+		ramp.append(tint.lerp(P.DAY[i], dawn))
+	sky.sky_top_color = ramp[0]
+	sky.sky_horizon_color = ramp[1]
+	sky.ground_horizon_color = ramp[2]
+	sky.ground_bottom_color = ramp[2].darkened(0.45)
+	env.fog_light_color = ramp[2]
+	var dark := night * (1.0 - dawn)
+	var late := sunset * (1.0 - dawn)
+	env.fog_depth_begin = lerpf(5.5, 2.8, dark)
+	env.fog_depth_end = lerpf(lerpf(75.0, 43.0, late), 14.5, dark)
+	env.fog_sky_affect = 0.06 + 0.38 * dark
+	env.fog_density = 0.95
+	env.ambient_light_color = ramp[4]
+	env.ambient_light_energy = lerpf(0.63 - 0.15 * late, 0.25, dark)
 	if _sun_light != null:
-		_sun_light.light_color = light_col
-		_sun_light.light_energy = light_energy
-		_sun_light.rotation_degrees = Vector3(light_pitch_deg, light_yaw_deg, 0.0)
+		_sun_light.light_color = ramp[3]
+		_sun_light.light_energy = lerpf(0.72 - day_arc * 0.105, 0.18, dark)
+		var pitch := lerpf(-29.0 - 32.0 * day_arc, -12.0, sunset)
+		var yaw := lerpf(-141.0, -219.0, minf(1.0, h / 12.0))
+		_sun_light.rotation_degrees = Vector3(lerpf(lerpf(pitch, -42.0, night), -29.0, dawn), lerpf(yaw, -141.0, dawn), 0.0)
+	EventBus.lighting_changed.emit(dark, late)
 
 
 func get_current_day() -> int:

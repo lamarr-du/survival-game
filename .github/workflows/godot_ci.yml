@@ -1,0 +1,87 @@
+name: Godot CI
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: godot-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Godot 4.7.2 / Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: 检出待验证的代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 检查 Git 跟踪的纯文本文件
+        shell: python3 {0}
+        run: |
+          import re
+          import subprocess
+          import sys
+
+          files = subprocess.check_output(["git", "ls-files", "-s", "-z"]).split(b"\0")
+          errors = []
+          for item in filter(None, files):
+              meta, path = item.split(b"\t", 1)
+              mode, sha, _ = meta.split()
+              if mode not in (b"100644", b"100755"):
+                  errors.append(path)
+                  continue
+              data = subprocess.check_output(["git", "cat-file", "blob", sha])
+              try:
+                  data.decode("utf-8-sig")
+              except UnicodeDecodeError:
+                  errors.append(path)
+                  continue
+              if re.search(rb"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", data):
+                  errors.append(path)
+          if errors:
+              sys.exit(f"Non-text or unsupported entries: {errors!r}")
+          print(f"Checked {len(files) - 1} files.")
+
+      - name: 安装官方 Godot 4.7.2 并校验下载
+        run: |
+          cd "$RUNNER_TEMP"
+          zip=Godot_v4.7.2-stable_linux.x86_64.zip
+          curl -fsSL --retry 3 -o "$zip" "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/$zip"
+          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  $zip" | sha256sum -c -
+          unzip -q "$zip"
+          install -m 755 "${zip%.zip}" "$RUNNER_TEMP/godot"
+          ./godot --version
+
+      # 显式使用 Bash 的 pipefail，避免 tee 掩盖 Godot 的非零退出码。
+      - name: 加载项目与编译脚本
+        run: |
+          "$RUNNER_TEMP/godot" --headless --path . --quit 2>&1 | tee "$RUNNER_TEMP/load.log"
+
+      - name: 运行冒烟测试
+        run: |
+          "$RUNNER_TEMP/godot" --headless --path . --script res://tests/smoke_test.gd 2>&1 | tee "$RUNNER_TEMP/smoke.log"
+
+      - name: 模拟第七晚兽潮与修补
+        run: |
+          "$RUNNER_TEMP/godot" --headless --path . --fixed-fps 60 --script res://tests/night_watch_test.gd 2>&1 | tee "$RUNNER_TEMP/night.log"
+
+      # 即使引擎返回成功，脚本解析错误和资源加载错误也必须使检查失败。
+      - name: 检查三个阶段的 Godot 日志
+        run: |
+          awk '/SCRIPT ERROR|Parse Error|Failed to load resource|^ERROR:/ {
+            print FILENAME ":" FNR ": " $0
+            failed = 1
+          } END {exit failed}' "$RUNNER_TEMP"/{load,smoke,night}.log

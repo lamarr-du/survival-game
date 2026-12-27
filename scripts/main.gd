@@ -1,9 +1,10 @@
 extends Node3D
 ## 主场景装配脚本（薄场景、厚代码）
-## Slice 1–5：按顺序挂载灰盒世界（资源/白天动物/夜间野怪与兽潮）、昼夜与无尽循环、
+## 按顺序挂载林地世界（资源/白天动物/夜间野怪与兽潮）、昼夜与无尽循环、
 ## Lv0–Lv3 庇护所（破防与修补）、前 3 天保护罩（Day 4 消散）、9527 号区域聊天频道、
 ## 第一人称玩家、制作与烤肉系统及 HUD/交互面板/通关与失败结算弹窗。
 
+const Feedback = preload("res://scripts/assets/feedback.gd")
 const WorldBuilderScript = preload("res://scripts/world/world_builder.gd")
 const DayNightCycleScript = preload("res://scripts/core/day_night_cycle.gd")
 const ShelterManagerScript = preload("res://scripts/world/shelter_manager.gd")
@@ -69,6 +70,7 @@ func _ready() -> void:
 	player.set_world_refs(shelter_manager, day_night_cycle, hud)
 
 	# 同步首帧昼夜时钟、庇护所状态、安全区、生理数值、背包、手持装备与 9527 号区域频道
+	add_child(Feedback.new())
 	day_night_cycle.sync_initial_state()
 	shelter_manager.sync_initial_state()
 	shelter_shield.sync_initial_state(player)

@@ -372,6 +372,10 @@ func get_message_history() -> Array[Dictionary]:
 	return _message_history.duplicate(true)
 
 
+func get_latest_message() -> Dictionary:
+	return {} if _message_history.is_empty() else _message_history.back().duplicate()
+
+
 func get_message_count() -> int:
 	return _message_history.size()
 

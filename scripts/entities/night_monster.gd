@@ -1,6 +1,6 @@
 class_name NightMonster
 extends CharacterBody3D
-## 夜间敌对野怪灰盒实体（Slice 4：Lv1 小野狗 / Lv2 成年野狗）
+## 夜间敌对野怪实体（Lv1 小野狗 / Lv2 成年野狗 / Lv3 狂暴野狗头领）
 ## 碰撞层 Layer 5（enemy），碰撞掩码含 Layer 1（world）、Layer 2（player）与 Layer 6（shield_barrier）。
 ## 夜晚暗雾中带两颗暗红自发光眼珠；支持追击玩家、被保护罩阻拦徘徊、Day 4+ 攻屋破防、火把击退硬直与天亮撤离。
 
@@ -18,7 +18,11 @@ const MONSTER_GRAVITY: float = 14.0
 const HIT_FLASH_DURATION: float = 0.13
 const PLAYER_ATTACK_RANGE: float = 1.95
 
-static var _shared_hit_flash_mat: StandardMaterial3D
+const G = preload("res://scripts/assets/geometry.gd")
+const P = preload("res://scripts/assets/palette_config.gd")
+const Gatherable = preload("res://scripts/world/gatherable_node.gd")
+const Creature = preload("res://scripts/assets/creature.gd")
+var _rig: Creature
 
 var monster_level: int = 1
 var monster_id: String = "wild_pup"
@@ -43,6 +47,9 @@ var _attack_timer: float = 0.6
 var _shield_bump_timer: float = 1.5
 var _patrol_orbit_sign: float = 1.0
 var _approach_angle: float = 0.0
+var _blocked_time := 0.0
+var _detour_time := 0.0
+var _detour_dir := Vector3.ZERO
 var _knockback_velocity: Vector3 = Vector3.ZERO
 var _stun_timer: float = 0.0
 var _retreat_timer: float = 0.0
@@ -132,87 +139,11 @@ func _build_body() -> void:
 	_visual_root.name = "VisualRoot"
 	_visual_root.scale = Vector3.ONE * body_scale
 	add_child(_visual_root)
-
-	var fur_primary_col: Color = Color(0.36, 0.31, 0.27)
-	var fur_dark_col: Color = Color(0.24, 0.20, 0.18)
-	if monster_level == 2:
-		fur_primary_col = Color(0.16, 0.15, 0.18)
-		fur_dark_col = Color(0.10, 0.09, 0.12)
-	elif monster_level >= 3:
-		# Lv3 狂暴野狗头领：深炭黑毛色 + 暗红背脊灰盒块
-		fur_primary_col = Color(0.08, 0.08, 0.10)
-		fur_dark_col = Color(0.05, 0.04, 0.06)
-	var fur_main := _make_mat(fur_primary_col, 0.92)
-	var fur_dark := _make_mat(fur_dark_col, 0.94)
-
-	# 暗红自发光小眼珠：在夜间暗雾中形成清晰微恐视觉锚点
-	var eye_mat := StandardMaterial3D.new()
-	eye_mat.albedo_color = Color(0.98, 0.14, 0.10)
-	eye_mat.emission_enabled = true
-	eye_mat.emission = Color(1.0, 0.12, 0.08)
-	eye_mat.emission_energy_multiplier = 2.6 if monster_level == 1 else (3.3 if monster_level == 2 else 4.2)
-	eye_mat.roughness = 0.3
-
-	# 四足野狗躯干、胸肩、头部、吻部与尖耳（朝向 -Z）
-	_add_box_part(_visual_root, "Torso", Vector3(0.38, 0.32, 0.78), Vector3(0.0, 0.42, 0.04), fur_main)
-	_add_box_part(_visual_root, "ChestMane", Vector3(0.42, 0.34, 0.30), Vector3(0.0, 0.45, -0.22), fur_dark)
-	_add_box_part(_visual_root, "Head", Vector3(0.28, 0.24, 0.28), Vector3(0.0, 0.54, -0.44), fur_main)
-	_add_box_part(_visual_root, "Snout", Vector3(0.16, 0.13, 0.22), Vector3(0.0, 0.49, -0.64), fur_dark)
-	_add_box_part(_visual_root, "EarLeft", Vector3(0.07, 0.15, 0.06), Vector3(-0.10, 0.71, -0.40), fur_dark)
-	_add_box_part(_visual_root, "EarRight", Vector3(0.07, 0.15, 0.06), Vector3(0.10, 0.71, -0.40), fur_dark)
-	_add_box_part(_visual_root, "Tail", Vector3(0.09, 0.10, 0.30), Vector3(0.0, 0.48, 0.52), fur_dark)
-
-	# Lv3 狂暴野狗头领专属暗红背脊灰盒块，确保暗雾中一眼识别首领轮廓
-	if monster_level >= 3:
-		var ridge_mat := StandardMaterial3D.new()
-		ridge_mat.albedo_color = Color(0.48, 0.08, 0.08)
-		ridge_mat.emission_enabled = true
-		ridge_mat.emission = Color(0.55, 0.06, 0.05)
-		ridge_mat.emission_energy_multiplier = 0.85
-		ridge_mat.roughness = 0.72
-		_add_box_part(_visual_root, "BossRidgeFront", Vector3(0.13, 0.14, 0.22), Vector3(0.0, 0.65, -0.20), ridge_mat)
-		_add_box_part(_visual_root, "BossRidgeMid", Vector3(0.11, 0.13, 0.24), Vector3(0.0, 0.62, 0.04), ridge_mat)
-		_add_box_part(_visual_root, "BossRidgeBack", Vector3(0.09, 0.11, 0.20), Vector3(0.0, 0.59, 0.26), ridge_mat)
-
-	# 两颗暗红自发光眼珠（不投影，纯自发光）
-	var eye_size := Vector3(0.045, 0.042, 0.04) if monster_level == 1 else (Vector3(0.055, 0.050, 0.045) if monster_level == 2 else Vector3(0.065, 0.058, 0.05))
-	var eye_l := _add_box_part(_visual_root, "EyeLeft", eye_size, Vector3(-0.085, 0.58, -0.57), eye_mat)
-	eye_l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var eye_r := _add_box_part(_visual_root, "EyeRight", eye_size, Vector3(0.085, 0.58, -0.57), eye_mat)
-	eye_r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-	# 四条腿
-	var leg_size := Vector3(0.09, 0.32, 0.10)
-	_add_box_part(_visual_root, "LegFL", leg_size, Vector3(-0.14, 0.16, -0.24), fur_dark)
-	_add_box_part(_visual_root, "LegFR", leg_size, Vector3(0.14, 0.16, -0.24), fur_dark)
-	_add_box_part(_visual_root, "LegBL", leg_size, Vector3(-0.14, 0.16, 0.30), fur_dark)
-	_add_box_part(_visual_root, "LegBR", leg_size, Vector3(0.14, 0.16, 0.30), fur_dark)
-
-
-func _make_mat(col: Color, roughness_val: float) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.roughness = roughness_val
-	return mat
-
-
-func _add_box_part(
-	parent: Node3D,
-	part_name: String,
-	box_size: Vector3,
-	pos: Vector3,
-	mat: Material
-) -> MeshInstance3D:
-	var mesh_inst := MeshInstance3D.new()
-	mesh_inst.name = part_name
-	var box := BoxMesh.new()
-	box.size = box_size
-	mesh_inst.mesh = box
-	mesh_inst.material_override = mat
-	mesh_inst.position = pos
-	parent.add_child(mesh_inst)
-	_mesh_instances.append(mesh_inst)
-	return mesh_inst
+	_rig = Creature.new()
+	_visual_root.add_child(_rig)
+	_rig.build("dog", monster_level, position.x)
+	_rig.add_contact(self, body_scale)
+	_mesh_instances = _rig.parts
 
 
 func _on_day_started(_new_day: int) -> void:
@@ -242,6 +173,7 @@ func _physics_process(delta: float) -> void:
 	if _is_dead or _is_game_over or _is_victory_paused:
 		return
 
+	_rig.animate(delta, self, true)
 	if _flash_timer > 0.0:
 		_flash_timer -= delta
 		if _flash_timer <= 0.0:
@@ -287,6 +219,9 @@ func _physics_process(delta: float) -> void:
 	elif shelter != null:
 		_process_shelter_assault(delta, shelter)
 
+	if state != State.APPROACH_SHELTER:
+		_blocked_time = 0.0
+		_detour_time = 0.0
 	move_and_slide()
 
 
@@ -333,8 +268,7 @@ func _process_patrol_shield(delta: float, shield: Node3D) -> void:
 		if _shield_bump_timer <= 0.0:
 			_shield_bump_timer = _rng.randf_range(2.2, 3.6)
 			_play_lunge_feedback()
-			if shield.has_method("pulse_hit_feedback"):
-				shield.pulse_hit_feedback()
+			EventBus.shield_contact.emit(global_position + Vector3.UP * 0.67 * body_scale)
 
 
 func _process_shelter_assault(delta: float, shelter: Node3D) -> void:
@@ -353,7 +287,10 @@ func _process_shelter_assault(delta: float, shelter: Node3D) -> void:
 			_attack_timer = attack_cooldown
 			_play_lunge_feedback()
 			if shelter.has_method("apply_monster_attack"):
-				shelter.apply_monster_attack(shelter_attack, display_name)
+				var damage: int = shelter.apply_monster_attack(shelter_attack, display_name)
+				var contact := global_position * (outer_half / maxf(0.01, chebyshev_dist))
+				contact.y = 0.63 * body_scale
+				EventBus.impact.emit("crack" if damage > 0 else "block", contact)
 	else:
 		state = State.APPROACH_SHELTER
 		var target_ring_r: float = outer_half + 0.55
@@ -361,10 +298,37 @@ func _process_shelter_assault(delta: float, shelter: Node3D) -> void:
 		var to_target := Vector3(target_pos.x - global_position.x, 0.0, target_pos.z - global_position.z)
 		if to_target.length_squared() < 0.1:
 			to_target = Vector3(-global_position.x, 0.0, -global_position.z)
-		var dir: Vector3 = to_target.normalized()
+		var dir := _approach_direction(to_target.normalized(), delta)
 		velocity.x = lerpf(velocity.x, dir.x * move_speed, clampf(8.0 * delta, 0.0, 1.0))
 		velocity.z = lerpf(velocity.z, dir.z * move_speed, clampf(8.0 * delta, 0.0, 1.0))
 		_face_direction(dir, delta, 10.0)
+
+
+# 正面撞上树干或矿石时，滑动速度可能一直为零。沿碰撞面短暂侧绕后恢复原攻屋目标。
+func _approach_direction(forward: Vector3, delta: float) -> Vector3:
+	if _detour_time > 0.0:
+		_detour_time -= delta
+		return _detour_dir
+	if not is_on_wall() or get_real_velocity().length_squared() > 0.04:
+		_blocked_time = 0.0
+		return forward
+	_blocked_time += delta
+	if _blocked_time >= 0.25:
+		_blocked_time = 0.0
+		for i in get_slide_collision_count():
+			var hit := get_slide_collision(i)
+			var obstacle := hit.get_collider() as Gatherable
+			if obstacle == null:
+				continue
+			var tangent := Vector3.UP.cross(hit.get_normal()).normalized()
+			if tangent.is_zero_approx():
+				continue
+			if tangent.dot(global_position - obstacle.global_position) < 0.0:
+				tangent = -tangent
+			_detour_dir = tangent
+			_detour_time = (1.45 + body_scale * 0.8) / move_speed
+			return tangent
+	return forward
 
 
 func _process_dawn_retreat(delta: float) -> void:
@@ -485,10 +449,12 @@ func _play_lunge_feedback() -> void:
 		return
 	if _lunge_tween != null and _lunge_tween.is_valid():
 		_lunge_tween.kill()
+	_rig.attack = 1.0
 	_visual_root.position = Vector3.ZERO
 	_lunge_tween = create_tween()
-	_lunge_tween.tween_property(_visual_root, "position", Vector3(0.0, 0.06, -0.24), 0.08)
-	_lunge_tween.tween_property(_visual_root, "position", Vector3.ZERO, 0.14)
+	_lunge_tween.tween_property(_visual_root, "position", Vector3(0.0, 0.086, -0.22), 0.076)
+	_lunge_tween.tween_property(_visual_root, "position", Vector3(0, 0.014, 0.093), 0.12)
+	_lunge_tween.tween_property(_visual_root, "position", Vector3.ZERO, 0.12)
 
 
 func _set_hit_flash(enabled: bool) -> void:
@@ -499,12 +465,7 @@ func _set_hit_flash(enabled: bool) -> void:
 
 
 static func _get_hit_flash_material() -> StandardMaterial3D:
-	if _shared_hit_flash_mat == null:
-		_shared_hit_flash_mat = StandardMaterial3D.new()
-		_shared_hit_flash_mat.albedo_color = Color(1.0, 0.24, 0.20, 0.55)
-		_shared_hit_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_shared_hit_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	return _shared_hit_flash_mat
+	return G.flash("hurt", P.HURT)
 
 
 func is_dead() -> bool:
