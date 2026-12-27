@@ -310,7 +310,8 @@ func _build_workbench(half_in: float, tier: int) -> void:
 
 
 func _build_campfire(half_in: float) -> void:
-	var fire: StaticBody3D = InteractableScript.new()
+	var fire := InteractableScript.new()
+	fire.access_check = can_use_indoor_station
 	fire.name = "SimpleCampfire"
 	fire.configure_station("campfire", "简易火堆", "烤肉", true)
 

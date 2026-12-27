@@ -727,7 +727,7 @@ func _update_hover_target(force: bool) -> void:
 					var within_limit: bool = true
 					if (kind == "station" or kind == "door" or kind == "repair_pillar") and _camera != null:
 						within_limit = _camera.global_position.distance_to(_interact_ray.get_collision_point()) <= MAX_STATION_INTERACT_DIST
-					if raw_info.get("station_type") in ["upgrade", "workbench", "storage"]:
+					if raw_info.get("station_type") in ["upgrade", "workbench", "campfire", "storage"]:
 						within_limit = within_limit and _shelter_manager != null and _shelter_manager.can_use_indoor_station(self)
 					if within_limit:
 						matched_interact_ray = true

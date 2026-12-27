@@ -202,6 +202,9 @@ func can_cook_recipe(recipe_id: String) -> Dictionary:
 			"cost": cost,
 		}
 
+	if _shelter_manager == null or not _shelter_manager.can_use_indoor_station(_player_ref):
+		return {"ok": false, "reason": "请进屋后使用简易火堆", "locked": false, "cost": cost}
+
 	if _survival_stats == null or not _survival_stats.has_items(cost):
 		return {"ok": false, "reason": "食材或木材不足", "locked": false, "cost": cost}
 
