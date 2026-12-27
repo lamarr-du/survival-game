@@ -80,7 +80,31 @@ func _run() -> void:
 	stats.add_item("boss_fang", 1)
 	check(not craft.craft_kit("spear_tip") and stats.inventory.fang == 6, "未制作木矛")
 	check(craft.try_craft_tool("wooden_spear") and craft.try_craft_tool("torch"), "木矛火把")
-	check(craft.try_upgrade_shelter() and craft.try_upgrade_shelter(), "扩建")
+	check(craft.try_upgrade_shelter(), "扩建至二级")
+	var raw_rabbit: int = stats.get_item_count("rabbit_meat")
+	var wood_before_fire: int = stats.get_item_count("wood")
+	p.restore_pose(Vector3(-3.1, 0.05, 1.64), -PI / 2, -0.74, Vector3.ZERO)
+	await physics_frame
+	await physics_frame
+	check(p.get_interact_ray().get_collider() == game.shelter_manager.get_station_node("campfire"), "二级西南外墙对准火堆")
+	check(not game.hud.is_hover_prompt_visible() and not p.try_interact() and not p.is_modal_open(), "二级屋外隔墙拒绝火堆")
+	check(not craft.can_cook_recipe("cooked_rabbit").ok and not craft.try_cook_recipe("cooked_rabbit")
+		and stats.get_item_count("rabbit_meat") == raw_rabbit and stats.get_item_count("wood") == wood_before_fire, "二级屋外烤肉拒绝且不扣材料")
+	p.restore_pose(Vector3(-0.3, 0.05, 1.64), PI / 2, -0.78, Vector3.ZERO)
+	await physics_frame
+	await physics_frame
+	check(p.get_interact_ray().get_collider() == game.shelter_manager.get_station_node("campfire") and game.hud.is_hover_prompt_visible(), "二级屋内对准火堆")
+	check(p.try_interact() and game.hud.get_active_modal_type() == "campfire" and craft.can_cook_recipe("cooked_rabbit").ok, "二级屋内打开烤肉面板")
+	game.hud.close_modal()
+	check(craft.try_upgrade_shelter(), "扩建至三级")
+	p.restore_pose(Vector3(-3.6, 0.05, 2.14), -PI / 2, -0.74, Vector3.ZERO)
+	await physics_frame
+	await physics_frame
+	check(p.get_interact_ray().get_collider() == game.shelter_manager.get_station_node("campfire"), "三级西南外墙对准火堆")
+	check(not game.hud.is_hover_prompt_visible() and not p.try_interact() and not p.is_modal_open()
+		and not craft.try_cook_recipe("cooked_rabbit"), "三级屋外隔墙拒绝火堆")
+	p.restore_pose(Vector3(0, 0.05, 0), 0, 0, Vector3.ZERO)
+	await physics_frame
 	check(craft.try_craft_tool("iron_axe") and craft.try_craft_tool("iron_dagger"), "铁制工具")
 	game.hud.open_modal("storage")
 	await click("Transfer_stone_axe")
@@ -139,6 +163,28 @@ func _run() -> void:
 	await scene_changed
 	stats = current_scene.survival_stats
 	check(stats.carried_tools().size() == 6 and stats.active_weapon_kit().is_empty(), "旧档默认全部随身且未装配")
+	var land: Script = load("res://scripts/assets/landscape.gd")
+	var probe := Node3D.new()
+	land.dress(probe)
+	var chunk_count := 0
+	var total_tufts := 0
+	var max_chunk_span := 0.0
+	var min_spring_dist := INF
+	for child: Node in probe.get_children():
+		if child is MultiMeshInstance3D and child.name.begins_with("understory_"):
+			chunk_count += 1
+			var mmi := child as MultiMeshInstance3D
+			var size := mmi.custom_aabb.size
+			max_chunk_span = maxf(max_chunk_span, maxf(size.x, size.z))
+			var mm := mmi.multimesh
+			total_tufts += mm.instance_count
+			for idx in mm.instance_count:
+				var origin := mm.get_instance_transform(idx).origin
+				min_spring_dist = minf(min_spring_dist, Vector2(origin.x, origin.z).distance_to(land.SPRING_CENTER))
+	probe.free()
+	check(chunk_count == 4 * land.UNDERSTORY_GRID * land.UNDERSTORY_GRID and total_tufts > 20000, "地表植被分块数量与密度")
+	check(max_chunk_span > 0.0 and max_chunk_span < 42.0, "地表植被分块包围盒受限")
+	check(min_spring_dist >= land.SPRING_CLEAR_RADIUS, "泉池周边无穿模植被")
 	DirAccess.remove_absolute(prefix + "manual.sav")
 	print("Supplies ", "FAILED" if failed else "PASSED")
 	quit(1 if failed else 0)
