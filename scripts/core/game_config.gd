@@ -49,6 +49,17 @@ const TORCH_KNOCKBACK_STRENGTH: float = 9.5
 const TORCH_KNOCKBACK_STEP: float = 0.85
 const TORCH_STUN_DURATION: float = 0.45
 
+# --- Slice 5 9527 号区域频道、第 7 晚兽潮与无尽模式配置 ---
+const MAIN_GOAL_DAYS: int = 7
+const BEAST_TIDE_INTERVAL_DAYS: int = 7
+const BEAST_TIDE_BREAK_DURATION_SEC: float = 20.0
+const BEAST_TIDE_WAVE_TIMEOUT_SEC: float = 22.0
+const BEAST_TIDE_MAX_CONCURRENT_ENEMIES: int = 8
+const ENDLESS_TIDE_STAT_STEP: float = 0.15
+const REGION_CODE: String = "9527"
+const REGION_TOTAL_SURVIVORS: int = 1000
+const REGION_MIN_SURVIVORS: int = 42
+
 # --- 灰盒林间空地参数 ---
 const WORLD_GROUND_SIZE: float = 80.0
 const WORLD_TREE_COUNT: int = 22
@@ -92,7 +103,7 @@ const DEBUG_GRANT_SUPPLIES: Dictionary = {
 	"feather": 5,
 }
 
-# --- Slice 2/3/4 初始背包与物品命名 ---
+# --- Slice 2/3/4/5 初始背包与物品命名 ---
 const DEFAULT_EQUIPPED_TOOL: String = "rusty_hatchet"
 const INITIAL_INVENTORY: Dictionary = {
 	"water": 3,
@@ -105,6 +116,7 @@ const INITIAL_INVENTORY: Dictionary = {
 	"fur": 0,
 	"feather": 0,
 	"fang": 0,
+	"boss_fang": 0,
 	"cooked_rabbit": 0,
 	"cooked_chicken": 0,
 }
@@ -120,6 +132,7 @@ const ITEM_NAMES: Dictionary = {
 	"fur": "毛皮",
 	"feather": "羽毛",
 	"fang": "兽牙",
+	"boss_fang": "头领兽牙",
 	"cooked_rabbit": "烤兔肉",
 	"cooked_chicken": "烤鸡肉",
 }
@@ -225,6 +238,17 @@ const SHELTER_LEVELS: Dictionary = {
 		"upgrade_cost": {"wood": 12, "stone": 18, "iron_ore": 6},
 		"unlock_feature": "石砌墙体 + 解锁简易储物箱与铁器进阶制作",
 	},
+	# --- 无尽模式预留扩展位（本次暂不实装实体升级） ---
+	# 4: {
+	# 	"level": 4,
+	# 	"name": "坚固的石屋",
+	# 	"interior_size": 7.0,
+	# 	"wall_height": 3.1,
+	# 	"wall_thickness": 0.30,
+	# 	"max_durability": 1450,
+	# 	"defense": 32,
+	# 	"unlock_feature": "加厚石砌墙体（无尽模式后续扩展预留）",
+	# },
 }
 
 # --- 白天普通生物（Slice 2 启用，严格保持低阶写实命名） ---
@@ -265,7 +289,7 @@ const DAY_ANIMALS: Dictionary = {
 	},
 }
 
-# --- 夜间敌对野怪配置（Slice 4 启用 Lv1/Lv2，Lv3 留待 Slice 5 第 7 晚兽潮） ---
+# --- 夜间敌对野怪配置（Slice 4 启用 Lv1/Lv2，Slice 5 启用第 7 晚 Lv3 狂暴野狗头领与三波兽潮） ---
 const NIGHT_MONSTER_SPAWN_MIN_DIST: float = 18.0
 const NIGHT_MONSTER_SPAWN_MAX_DIST: float = 26.0
 
@@ -275,6 +299,7 @@ const NIGHT_MONSTERS: Dictionary = {
 		"name": "小野狗",
 		"display_name": "Lv1 小野狗",
 		"level": 1,
+		"is_boss": false,
 		"max_health": 30,
 		"attack": 10,
 		"shelter_attack": 10,
@@ -289,6 +314,7 @@ const NIGHT_MONSTERS: Dictionary = {
 		"name": "成年野狗",
 		"display_name": "Lv2 成年野狗",
 		"level": 2,
+		"is_boss": false,
 		"max_health": 55,
 		"attack": 18,
 		"shelter_attack": 18,
@@ -303,10 +329,36 @@ const NIGHT_MONSTERS: Dictionary = {
 		"name": "狂暴野狗头领",
 		"display_name": "Lv3 狂暴野狗头领",
 		"level": 3,
-		"attack": 24,
-		"shelter_attack": 24,
+		"is_boss": true,
+		"max_health": 140,
+		"attack": 28,
+		"shelter_attack": 28,
+		"player_attack": 20,
+		"attack_cooldown": 1.5,
+		"move_speed": 4.6,
+		"scale": 1.75,
+		"drops": {"boss_fang": 1, "fur": 3},
 	},
 }
+
+# --- 第 7 晚（及无尽模式每 7 天）三波兽潮编队（同屏总数严格控制在 8 只以内，保护 4GB 独显帧率） ---
+const DAY7_BEAST_TIDE_WAVES: Array = [
+	{
+		"wave_index": 1,
+		"spawns": [1, 1, 1, 1],
+		"has_boss": false,
+	},
+	{
+		"wave_index": 2,
+		"spawns": [1, 1, 1, 2, 2],
+		"has_boss": false,
+	},
+	{
+		"wave_index": 3,
+		"spawns": [2, 2, 3],
+		"has_boss": true,
+	},
+]
 
 # --- 工具与简易武器线（Slice 3 完整启用，平缓梯队） ---
 const WORKBENCH_RECIPES_ORDER: Array[String] = [
@@ -522,3 +574,20 @@ static func format_cost_text(cost: Dictionary) -> String:
 		var item_id: String = String(key)
 		parts.append("%s %d" % [get_item_name(item_id), int(cost[key])])
 	return " + ".join(parts)
+
+
+static func is_beast_tide_day(day: int, is_endless: bool) -> bool:
+	if day == MAIN_GOAL_DAYS:
+		return true
+	if is_endless and day > MAIN_GOAL_DAYS and (day % BEAST_TIDE_INTERVAL_DAYS) == 0:
+		return true
+	return false
+
+
+static func get_beast_tide_round(day: int) -> int:
+	return maxi(1, int(day / BEAST_TIDE_INTERVAL_DAYS))
+
+
+static func get_endless_stat_multiplier(day: int) -> float:
+	var round_idx: int = get_beast_tide_round(day)
+	return 1.0 + float(maxi(0, round_idx - 1)) * ENDLESS_TIDE_STAT_STEP

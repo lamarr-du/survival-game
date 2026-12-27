@@ -12,10 +12,14 @@ var current_day: int = Config.INITIAL_DAY
 var day_elapsed_hours: float = 0.0
 var current_phase: String = "day"
 var is_paused: bool = false
+var is_endless_mode: bool = false
+var has_won_main_goal: bool = false
 
 var _world_environment: WorldEnvironment
 var _sun_light: DirectionalLight3D
 var _last_emitted_minute_stamp: int = -1
+var _is_game_over: bool = false
+var _is_victory_paused: bool = false
 
 
 func setup(world_env: WorldEnvironment, sun_light: DirectionalLight3D) -> void:
@@ -25,6 +29,7 @@ func setup(world_env: WorldEnvironment, sun_light: DirectionalLight3D) -> void:
 
 
 func _ready() -> void:
+	add_to_group("day_night_cycle")
 	if not EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
 		EventBus.game_over_triggered.connect(_on_game_over_triggered)
 
@@ -35,6 +40,7 @@ func _exit_tree() -> void:
 
 
 func _on_game_over_triggered(_reason: String) -> void:
+	_is_game_over = true
 	is_paused = true
 
 
@@ -51,12 +57,12 @@ func _process(delta: float) -> void:
 
 ## 按现实秒数推进游戏时间（同时支持实时运行与无头测试精确推进）
 func advance_real_seconds(real_seconds: float) -> void:
-	if real_seconds <= 0.0:
+	if real_seconds <= 0.0 or is_paused:
 		return
 
 	var remaining: float = real_seconds
 	var safety_iters: int = 0
-	while remaining > 0.0001 and safety_iters < 32:
+	while remaining > 0.0001 and safety_iters < 32 and not is_paused:
 		safety_iters += 1
 		var seg_end_elapsed: float = 12.0
 		var hours_per_sec: float = 12.0 / Config.DAY_DURATION_SEC
@@ -88,12 +94,17 @@ func _handle_boundary_transition() -> void:
 		current_phase = "day"
 		EventBus.day_started.emit(current_day)
 		EventBus.phase_changed.emit(current_day, "day")
+		if _check_and_trigger_main_victory():
+			return
 		EventBus.toast_requested.emit("第 %d 天清晨到来，暗雾逐渐散去" % current_day, "info")
 	elif day_elapsed_hours >= 13.0 - 0.0001 and current_phase != "night":
 		day_elapsed_hours = 13.0
 		current_phase = "night"
 		EventBus.phase_changed.emit(current_day, "night")
-		EventBus.toast_requested.emit("第 %d 晚已降临，暗雾中有野怪靠近…" % current_day, "warn")
+		if Config.is_beast_tide_day(current_day, is_endless_mode):
+			EventBus.toast_requested.emit("第 %d 晚迷雾兽潮爆发！守住庇护所直至天亮！" % current_day, "danger")
+		else:
+			EventBus.toast_requested.emit("第 %d 晚已降临，暗雾中有野怪靠近…" % current_day, "warn")
 	elif day_elapsed_hours >= 12.0 - 0.0001 and current_phase == "day":
 		day_elapsed_hours = 12.0
 		current_phase = "dusk"
@@ -117,7 +128,10 @@ func advance_to_next_phase() -> void:
 			current_phase = "night"
 			_apply_atmosphere_for_current_time()
 			EventBus.phase_changed.emit(current_day, "night")
-			EventBus.toast_requested.emit("第 %d 晚已降临，暗雾中有野怪靠近…" % current_day, "warn")
+			if Config.is_beast_tide_day(current_day, is_endless_mode):
+				EventBus.toast_requested.emit("第 %d 晚迷雾兽潮爆发！守住庇护所直至天亮！" % current_day, "danger")
+			else:
+				EventBus.toast_requested.emit("第 %d 晚已降临，暗雾中有野怪靠近…" % current_day, "warn")
 		_:
 			day_elapsed_hours = 0.0
 			current_day += 1
@@ -125,11 +139,12 @@ func advance_to_next_phase() -> void:
 			_apply_atmosphere_for_current_time()
 			EventBus.day_started.emit(current_day)
 			EventBus.phase_changed.emit(current_day, "day")
-			EventBus.toast_requested.emit("第 %d 天清晨到来，暗雾逐渐散去" % current_day, "info")
+			if not _check_and_trigger_main_victory():
+				EventBus.toast_requested.emit("第 %d 天清晨到来，暗雾逐渐散去" % current_day, "info")
 	_emit_time_update(true)
 
 
-## 调试键 F11（默认跳转第 4 天 18:30）及测试用：直达指定天数与时间，并逐日触发 day_started 确保护盾消散等事件一致
+## 调试键 F11（第 4 天 18:30）/ F10（第 7 天 18:30）及测试用：直达指定天数与时间，逐日触发 day_started 保证事件一致
 func jump_to_day_hour(target_day: int, target_hour: float) -> void:
 	if is_paused:
 		return
@@ -139,6 +154,10 @@ func jump_to_day_hour(target_day: int, target_hour: float) -> void:
 		day_elapsed_hours = 0.0
 		current_phase = "day"
 		EventBus.day_started.emit(current_day)
+		if _check_and_trigger_main_victory():
+			_apply_atmosphere_for_current_time()
+			_emit_time_update(true)
+			return
 
 	day_elapsed_hours = fposmod(target_hour - Config.PHASE_DAY_START_HOUR, 24.0)
 	var next_phase: String = _compute_phase_from_elapsed(day_elapsed_hours)
@@ -150,7 +169,80 @@ func jump_to_day_hour(target_day: int, target_hour: float) -> void:
 	if current_phase == "dusk":
 		EventBus.toast_requested.emit("夜幕降临，请尽快返回庇护所", "warn")
 	elif current_phase == "night":
-		EventBus.toast_requested.emit("第 %d 晚已降临，暗雾中有野怪靠近…" % current_day, "warn")
+		if Config.is_beast_tide_day(current_day, is_endless_mode):
+			EventBus.toast_requested.emit("第 %d 晚迷雾兽潮爆发！守住庇护所直至天亮！" % current_day, "danger")
+		else:
+			EventBus.toast_requested.emit("第 %d 晚已降临，暗雾中有野怪靠近…" % current_day, "warn")
+
+
+func _check_and_trigger_main_victory() -> bool:
+	if _is_game_over or has_won_main_goal or is_endless_mode:
+		return false
+	if current_day < Config.MAIN_GOAL_DAYS + 1:
+		return false
+
+	has_won_main_goal = true
+	_is_victory_paused = true
+	is_paused = true
+	var summary: Dictionary = _build_victory_summary()
+	EventBus.victory_triggered.emit(summary)
+	return true
+
+
+func _build_victory_summary() -> Dictionary:
+	var shelter_level: int = 0
+	var shelter_name: String = "破旧的小木屋"
+	var monsters_killed: int = 0
+	var bosses_killed: int = 0
+	var alive_survivors: int = 284
+	var total_survivors: int = Config.REGION_TOTAL_SURVIVORS
+
+	if is_inside_tree():
+		var shelters: Array[Node] = get_tree().get_nodes_in_group("shelter_manager")
+		if shelters.size() > 0:
+			var sm: Node = shelters[0]
+			if sm.has_method("get_current_level"):
+				shelter_level = int(sm.get_current_level())
+			if sm.has_method("get_shelter_name"):
+				shelter_name = String(sm.get_shelter_name())
+
+		var players: Array[Node] = get_tree().get_nodes_in_group("player")
+		if players.size() > 0 and players[0].has_method("get_survival_stats"):
+			var st: Node = players[0].get_survival_stats()
+			if st != null:
+				monsters_killed = int(st.monsters_killed)
+				bosses_killed = int(st.bosses_killed)
+
+		var chats: Array[Node] = get_tree().get_nodes_in_group("chat_channel")
+		if chats.size() > 0:
+			var ch: Node = chats[0]
+			if ch.has_method("get_alive_survivors"):
+				alive_survivors = int(ch.get_alive_survivors())
+			if ch.has_method("get_total_survivors"):
+				total_survivors = int(ch.get_total_survivors())
+
+	return {
+		"days_survived": Config.MAIN_GOAL_DAYS,
+		"shelter_level": shelter_level,
+		"shelter_name": shelter_name,
+		"monsters_killed": monsters_killed,
+		"bosses_killed": bosses_killed,
+		"alive_survivors": alive_survivors,
+		"total_survivors": total_survivors,
+	}
+
+
+## 从主线第 7 天通关弹窗无缝进入无尽模式（从第 8 天清晨 06:00 继续游玩）
+func enter_endless_mode() -> void:
+	if _is_game_over or is_endless_mode:
+		return
+	is_endless_mode = true
+	has_won_main_goal = true
+	_is_victory_paused = false
+	is_paused = false
+	EventBus.endless_mode_entered.emit()
+	_emit_time_update(true)
+	EventBus.toast_requested.emit("已进入无尽模式！每 7 天将迎来新一轮无尽兽潮", "gain")
 
 
 func _compute_phase_from_elapsed(elapsed: float) -> String:

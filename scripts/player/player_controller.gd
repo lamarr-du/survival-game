@@ -33,6 +33,7 @@ var _torch_flicker_time: float = 0.0
 var _skip_hold_swing_until_release: bool = false
 var _is_modal_open: bool = false
 var _is_game_over: bool = false
+var _is_victory_open: bool = false
 var _last_hover_signature: String = ""
 
 var _repair_hold_elapsed: float = 0.0
@@ -57,6 +58,10 @@ func _ready() -> void:
 		EventBus.shelter_damaged.connect(_on_shelter_damaged)
 	if not EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
 		EventBus.game_over_triggered.connect(_on_game_over_triggered)
+	if not EventBus.victory_triggered.is_connected(_on_victory_triggered):
+		EventBus.victory_triggered.connect(_on_victory_triggered)
+	if not EventBus.endless_mode_entered.is_connected(_on_endless_mode_entered):
+		EventBus.endless_mode_entered.connect(_on_endless_mode_entered)
 	_apply_equipped_tool_visual(Config.DEFAULT_EQUIPPED_TOOL)
 	_set_mouse_captured(true)
 
@@ -70,6 +75,10 @@ func _exit_tree() -> void:
 		EventBus.shelter_damaged.disconnect(_on_shelter_damaged)
 	if EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
 		EventBus.game_over_triggered.disconnect(_on_game_over_triggered)
+	if EventBus.victory_triggered.is_connected(_on_victory_triggered):
+		EventBus.victory_triggered.disconnect(_on_victory_triggered)
+	if EventBus.endless_mode_entered.is_connected(_on_endless_mode_entered):
+		EventBus.endless_mode_entered.disconnect(_on_endless_mode_entered)
 
 
 func set_world_refs(shelter_mgr: Node3D, day_night: Node, hud_ref: CanvasLayer) -> void:
@@ -339,15 +348,19 @@ func _on_ui_modal_toggled(is_open: bool) -> void:
 	_skip_hold_swing_until_release = true
 	if is_open:
 		_reset_repair_state()
-	if not _is_game_over:
+	if not _is_game_over and not _is_victory_open:
 		_set_mouse_captured(not is_open)
 
 
-func _on_shelter_damaged(_raw_atk: int, _actual_dmg: int, _cur_hp: int, _max_hp: int, blocked: bool) -> void:
-	if _is_game_over:
+func _on_shelter_damaged(raw_atk: int, _actual_dmg: int, _cur_hp: int, _max_hp: int, blocked: bool) -> void:
+	if _is_game_over or _is_victory_open:
 		return
 	if not blocked:
-		_trigger_camera_shake(0.22, 0.032)
+		if raw_atk >= 24:
+			# Lv3 狂暴野狗头领攻屋：更强的撞击感与镜头微震
+			_trigger_camera_shake(0.30, 0.056)
+		else:
+			_trigger_camera_shake(0.22, 0.032)
 	elif _is_player_indoors():
 		_trigger_camera_shake(0.11, 0.010)
 
@@ -360,8 +373,24 @@ func _on_game_over_triggered(_reason: String) -> void:
 	_set_mouse_captured(false)
 
 
+func _on_victory_triggered(_stats_summary: Dictionary) -> void:
+	_is_victory_open = true
+	_skip_hold_swing_until_release = true
+	_reset_repair_state()
+	_last_hover_signature = ""
+	EventBus.target_hovered.emit({"valid": false})
+	_set_mouse_captured(false)
+
+
+func _on_endless_mode_entered() -> void:
+	_is_victory_open = false
+	_skip_hold_swing_until_release = true
+	if not _is_game_over and not _is_modal_open:
+		_set_mouse_captured(true)
+
+
 func apply_monster_damage(raw_dmg: int, attacker_name: String = "") -> void:
-	if _is_game_over or raw_dmg <= 0:
+	if _is_game_over or _is_victory_open or raw_dmg <= 0:
 		return
 	_trigger_camera_shake(0.24, 0.048)
 	if _survival_stats != null:
@@ -394,7 +423,7 @@ func _update_camera_shake(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _is_game_over:
+	if _is_game_over or _is_victory_open:
 		return
 
 	# 调试快捷键随时可用（便于本地试玩快速验证）
@@ -425,6 +454,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("debug_jump_day4_dusk") and not event.is_echo():
 		if _day_night_cycle != null and _day_night_cycle.has_method("jump_to_day_hour"):
 			_day_night_cycle.jump_to_day_hour(4, 18.5)
+		get_viewport().set_input_as_handled()
+		return
+
+	if event.is_action_pressed("debug_jump_day7_dusk") and not event.is_echo():
+		if _day_night_cycle != null and _day_night_cycle.has_method("jump_to_day_hour"):
+			_day_night_cycle.jump_to_day_hour(7, 18.5)
+		get_viewport().set_input_as_handled()
+		return
+
+	if event.is_action_pressed("toggle_chat") and not event.is_echo():
+		if _hud != null and _hud.has_method("toggle_chat_history"):
+			_hud.toggle_chat_history()
 		get_viewport().set_input_as_handled()
 		return
 
@@ -517,7 +558,7 @@ func _process(delta: float) -> void:
 	_update_hand_walk_bob(delta)
 	_update_torch_flicker(delta)
 
-	if not _is_headless() and not _is_modal_open and not _is_game_over and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if not _is_headless() and not _is_modal_open and not _is_game_over and not _is_victory_open and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		if not Input.is_action_pressed("primary_action"):
 			_skip_hold_swing_until_release = false
 		elif not _skip_hold_swing_until_release and _swing_cooldown_timer <= 0.0:
@@ -525,7 +566,7 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if _is_game_over:
+	if _is_game_over or _is_victory_open:
 		velocity.x = 0.0
 		velocity.z = 0.0
 		if not is_on_floor():
@@ -560,7 +601,7 @@ func _update_hand_walk_bob(delta: float) -> void:
 	if _active_tool_visual == null:
 		return
 	var horiz_speed: float = Vector2(velocity.x, velocity.z).length()
-	if is_on_floor() and horiz_speed > 0.4 and not _is_modal_open and not _is_game_over:
+	if is_on_floor() and horiz_speed > 0.4 and not _is_modal_open and not _is_game_over and not _is_victory_open:
 		_walk_bob_time += delta * (6.5 + horiz_speed * 0.7)
 		var bob_x: float = cos(_walk_bob_time * 0.5) * 0.010
 		var bob_y: float = absf(sin(_walk_bob_time * 0.5)) * 0.014
@@ -862,6 +903,10 @@ func is_modal_open() -> bool:
 
 func is_game_over() -> bool:
 	return _is_game_over
+
+
+func is_victory_open() -> bool:
+	return _is_victory_open
 
 
 func get_pitch_degrees() -> float:

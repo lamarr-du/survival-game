@@ -44,5 +44,20 @@ signal shelter_repaired(repaired_amount: int, current_hp: int, max_hp: int)
 ## 庇护所被摧毁或玩家生命值归零时触发。
 signal game_over_triggered(reason: String)
 
-# --- 后续切片信号预留位（按 AGENTS.md 路线按需启用） ---
-# Slice 5：区域聊天频道推送、存活人数变更、Day 7 通关与无尽模式切换
+# --- Slice 5：9527 号区域聊天频道、第 7 晚兽潮、Boss 血条与无尽模式 ---
+## 区域聊天频道收到新消息时触发（msg_type: "system" / "warning" / "player"）。
+signal chat_message_received(sender: String, content: String, msg_type: String)
+## 9527 号区域存活人数变化时触发。
+signal survivor_count_updated(alive: int, total: int)
+## 第 7 晚及无尽兽潮新波次开始时触发。
+signal beast_tide_wave_started(day: int, wave_index: int, total_waves: int, has_boss: bool)
+## 兽潮波次间喘息修补倒计时刷新时触发。
+signal beast_tide_break_updated(remaining_sec: float, next_wave_index: int, total_waves: int, visible: bool)
+## Lv3 狂暴野狗头领出现、受击或退场时同步顶部 Boss 血条。
+signal boss_hp_changed(boss_name: String, current_hp: int, max_hp: int, visible: bool)
+## 任意夜间野怪被玩家击杀时触发（供统计与成就/结算使用）。
+signal monster_killed(monster_level: int, monster_name: String, is_boss: bool)
+## 熬过第 7 晚到达第 8 天清晨 06:00 时触发主线通关弹窗。
+signal victory_triggered(stats_summary: Dictionary)
+## 玩家选择从通关弹窗无缝进入无尽模式时触发。
+signal endless_mode_entered()

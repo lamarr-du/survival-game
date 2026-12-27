@@ -1,5 +1,5 @@
 extends SceneTree
-## Slice 1 + Slice 2 + Slice 3 + Slice 4 云端无头自动化冒烟测试脚本
+## Slice 1 + Slice 2 + Slice 3 + Slice 4 + Slice 5 云端无头自动化冒烟测试脚本
 ## 运行方式：godot --headless --path . --script res://tests/smoke_test.gd
 
 const Config = preload("res://scripts/core/game_config.gd")
@@ -10,6 +10,9 @@ var _toast_events: Array[String] = []
 var _shield_expired_count: int = 0
 var _shelter_damage_events: Array[Dictionary] = []
 var _game_over_reasons: Array[String] = []
+var _beast_tide_waves: Array[Dictionary] = []
+var _victory_summaries: Array[Dictionary] = []
+var _endless_entered_count: int = 0
 
 
 func _initialize() -> void:
@@ -17,9 +20,9 @@ func _initialize() -> void:
 
 
 func _run_all_tests() -> void:
-	print("=== Slice 1 + Slice 2 + Slice 3 + Slice 4 Headless Smoke Test Start ===")
+	print("=== Slice 1 + Slice 2 + Slice 3 + Slice 4 + Slice 5 Headless Smoke Test Start ===")
 
-	# 1. 基础渲染配置与输入映射校验（Slice 1-4）
+	# 1. 基础渲染配置与输入映射校验（Slice 1-5）
 	var render_method: String = String(ProjectSettings.get_setting("rendering/renderer/rendering_method", ""))
 	_assert_eq(render_method, "gl_compatibility", "rendering_method 必须锁定为 gl_compatibility")
 
@@ -35,11 +38,13 @@ func _run_all_tests() -> void:
 		"use_bread",
 		"use_cooked_meat",
 		"switch_tool",
+		"toggle_chat",
 		"debug_grant_supplies",
 		"debug_drain_stats",
 		"debug_refill_stats",
 		"debug_next_phase",
 		"debug_jump_day4_dusk",
+		"debug_jump_day7_dusk",
 	]
 	for action_name: String in required_actions:
 		_assert_true(InputMap.has_action(action_name), "缺少输入映射: %s" % action_name)
@@ -48,7 +53,7 @@ func _run_all_tests() -> void:
 			"输入映射未绑定按键事件: %s" % action_name
 		)
 
-	# 2. 校验 Autoload EventBus 已注册及 Slice 1-4 信号齐全
+	# 2. 校验 Autoload EventBus 已注册及 Slice 1-5 信号齐全
 	var event_bus: Node = root.get_node_or_null("EventBus")
 	_assert_true(event_bus != null, "Autoload EventBus 未加载")
 	if _failed:
@@ -73,6 +78,14 @@ func _run_all_tests() -> void:
 		"shelter_damaged",
 		"shelter_repaired",
 		"game_over_triggered",
+		"chat_message_received",
+		"survivor_count_updated",
+		"beast_tide_wave_started",
+		"beast_tide_break_updated",
+		"boss_hp_changed",
+		"monster_killed",
+		"victory_triggered",
+		"endless_mode_entered",
 	]
 	for sig_name: String in required_signals:
 		_assert_true(event_bus.has_signal(sig_name), "EventBus 缺少信号: %s" % sig_name)
@@ -96,13 +109,14 @@ func _run_all_tests() -> void:
 	_assert_true(main_scene != null, "无法实例化 Main 场景")
 	root.add_child(main_scene)
 
-	# 4. 校验核心节点存在（在物理推进前先检查初始满值生理数据）
+	# 4. 校验核心节点存在（在物理推进前先检查初始满值生理数据与 9527 号区域频道初始态）
 	var world_builder: Node3D = main_scene.get_node_or_null("WorldBuilder") as Node3D
 	var day_night_cycle: Node = main_scene.get_node_or_null("DayNightCycle")
 	var shelter_manager: Node3D = main_scene.get_node_or_null("ShelterManager") as Node3D
 	var shelter_shield: Node3D = main_scene.get_node_or_null("ShelterShield") as Node3D
 	var player: CharacterBody3D = main_scene.get_node_or_null("Player") as CharacterBody3D
 	var crafting_system: Node = main_scene.get_node_or_null("CraftingSystem")
+	var chat_channel: Node = main_scene.get_node_or_null("ChatChannel")
 	var hud: CanvasLayer = main_scene.get_node_or_null("HUD") as CanvasLayer
 
 	_assert_true(world_builder != null, "缺少 WorldBuilder 节点")
@@ -111,10 +125,18 @@ func _run_all_tests() -> void:
 	_assert_true(shelter_shield != null, "缺少 ShelterShield 节点")
 	_assert_true(player != null, "缺少 Player 节点")
 	_assert_true(crafting_system != null, "缺少 CraftingSystem 节点")
+	_assert_true(chat_channel != null, "缺少 ChatChannel 节点")
 	_assert_true(hud != null, "缺少 HUD 节点")
 	if _failed:
 		quit(1)
 		return
+
+	# Slice 5 初始校验：9527 区存活数初始为 1000 / 1000 且已推送开局剧本消息
+	_assert_eq(chat_channel.get_alive_survivors(), 1000, "ChatChannel 初始存活人数应为 1000")
+	_assert_eq(chat_channel.get_total_survivors(), 1000, "ChatChannel 区域总人数应为 1000")
+	_assert_eq(hud.get_survivor_count_text(), "9527区 存活：1000 / 1000", "HUD 初始区域存活人数显示不正确")
+	_assert_true(chat_channel.get_message_count() >= 3, "Day 1 开局应推送至少 3 条区域频道消息")
+	_assert_true(hud.get_chat_preview_line_count() >= 3, "HUD 左侧缩略频道应显示开局消息")
 
 	# 校验初始生理数值与初始背包（Slice 2 回归）
 	var stats: Node = player.get_survival_stats()
@@ -759,6 +781,9 @@ func _run_all_tests() -> void:
 	_assert_true(not shelter_shield.barrier_body.get_collision_layer_value(Config.LAYER_SHIELD_BARRIER), "第 4 天 Layer 6 碰撞层应关闭")
 	_assert_eq(_shield_expired_count, 1, "进入第 4 天应准确发射 1 次 EventBus.shield_expired")
 	_assert_eq(hud.get_shield_label_text(), "保护罩：已消散", "护盾消散后 HUD 应更新为 保护罩：已消散")
+	_assert_eq(chat_channel.get_alive_survivors(), 618, "Day 4 保护罩消散后 9527 区存活人数应骤降至 618")
+	_assert_eq(hud.get_survivor_count_text(), "9527区 存活：618 / 1000", "护盾消散后 HUD 区域存活人数未同步更新")
+	_assert_true(chat_channel.has_message_containing("保护罩"), "护盾消散后区域频道历史应包含保护罩预警与消散剧本")
 
 	# 验证 Layer 4 室内安全区仍保留并区分室内/室外，且 Layer 5 野怪不再被 Layer 6 阻挡
 	player.global_position = Vector3(0.0, 0.05, 0.0)
@@ -942,7 +967,170 @@ func _run_all_tests() -> void:
 		_assert_true(not is_instance_valid(test_dog), "被击杀的 Lv1 小野狗应从场景树释放")
 
 	# ==========================================================================
-	# 24. Slice 4：校验玩家生命归零触发失败弹窗并锁定操作
+	# 24. Slice 5：校验 Tab 区域频道历史弹窗、第 7 晚 3 波兽潮调度与 Lv3 狂暴野狗头领生成
+	# ==========================================================================
+	event_bus.beast_tide_wave_started.connect(_on_beast_tide_wave_started)
+	event_bus.victory_triggered.connect(_on_victory_triggered)
+	event_bus.endless_mode_entered.connect(_on_endless_mode_entered)
+	_beast_tide_waves.clear()
+	_victory_summaries.clear()
+	_endless_entered_count = 0
+
+	# 玩家回到 Lv3 石屋室内并摆正视角
+	player.global_position = Vector3(0.0, 0.05, 0.0)
+	player.rotation = Vector3.ZERO
+	var reset_head: Node3D = player.get_node_or_null("HeadPivot") as Node3D
+	if reset_head != null:
+		reset_head.rotation.x = 0.0
+
+	# 校验 Tab 历史聊天面板展开/关闭与视角暂停联动
+	hud.toggle_chat_history()
+	_assert_true(hud.is_chat_history_open() and player.is_modal_open(), "打开区域频道历史面板时应暂停玩家视角控制")
+	hud.toggle_chat_history()
+	_assert_true(not hud.is_chat_history_open() and not player.is_modal_open(), "再次切换关闭区域频道历史面板后应恢复玩家控制")
+
+	# 模拟 F10 跳至第 7 天黄昏 18:30，再进入第 7 晚 19:00 触发 3 波兽潮
+	day_night_cycle.jump_to_day_hour(7, 18.5)
+	_assert_eq(day_night_cycle.get_current_day(), 7, "F10 逻辑应直达第 7 天")
+	_assert_eq(day_night_cycle.get_current_phase(), "dusk", "第 7 天 18:30 应处于黄昏 dusk")
+	_assert_eq(chat_channel.get_alive_survivors(), 388, "第 7 天白天 9527 区存活数应为 388")
+	_assert_true(chat_channel.has_message_containing("迷雾兽潮"), "第 7 天黄昏应推送兽潮通告剧本")
+
+	day_night_cycle.advance_to_next_phase()
+	_assert_eq(day_night_cycle.get_current_phase(), "night", "推进后应进入第 7 天夜晚")
+	_assert_true(world_builder.is_beast_tide_active(), "第 7 晚入夜应激活兽潮波次调度器")
+	_assert_eq(world_builder.get_active_beast_tide_wave(), 1, "入夜首波应为第 1 波")
+	_assert_eq(_beast_tide_waves.size(), 1, "应发射第 1 波 beast_tide_wave_started 信号")
+	_assert_eq(world_builder.get_night_monsters().size(), 4, "第 7 晚第 1 波应刷新 4 只 Lv1 小野狗")
+	_assert_true(hud.is_beast_tide_banner_visible(), "兽潮期间 HUD 顶部波次提示条应显示")
+	_assert_true(hud.get_beast_tide_banner_text().contains("第 1/3 波"), "HUD 顶部提示条应显示第 1/3 波")
+
+	# 推进第 1 波超时进入 20s 喘息修补期
+	world_builder.advance_beast_tide_seconds(Config.BEAST_TIDE_WAVE_TIMEOUT_SEC + 0.5)
+	_assert_true(hud.get_beast_tide_banner_text().contains("喘息修补期"), "波次间歇应显示喘息修补期倒计时")
+
+	# 推进 20s 喘息期结束 -> 第 2 波（含修车老周求救静默剧本）
+	world_builder.advance_beast_tide_seconds(Config.BEAST_TIDE_BREAK_DURATION_SEC + 0.5)
+	_assert_eq(world_builder.get_active_beast_tide_wave(), 2, "喘息结束后应推进至第 2 波")
+	_assert_eq(_beast_tide_waves.size(), 2, "应累计发射 2 次 beast_tide_wave_started 信号")
+	_assert_true(world_builder.get_night_monsters().size() <= Config.BEAST_TIDE_MAX_CONCURRENT_ENEMIES, "第 2 波同屏怪物总数不得超过 8 只")
+	_assert_true(chat_channel.has_message_containing("修车老周") and chat_channel.has_message_containing("头像灰了"), "第 2 波应推送修车老周求救静默微恐剧本")
+	_assert_true(chat_channel.get_alive_survivors() <= 332, "第 2 波爆发后 9527 区存活数应进一步下降")
+
+	# 推进第 2 波超时 + 20s 喘息期 -> 第 3 波（压轴含 Lv3 狂暴野狗头领）
+	world_builder.advance_beast_tide_seconds(Config.BEAST_TIDE_WAVE_TIMEOUT_SEC + Config.BEAST_TIDE_BREAK_DURATION_SEC + 1.0)
+	await process_frame
+	_assert_eq(world_builder.get_active_beast_tide_wave(), 3, "第 2 波喘息结束后应推进至第 3 波压轴")
+	_assert_eq(_beast_tide_waves.size(), 3, "第 7 晚应准确触发 3 波兽潮")
+	_assert_true(bool(_beast_tide_waves[-1]["has_boss"]), "第 3 波信号应标记 has_boss == true")
+	_assert_true(world_builder.get_night_monsters().size() <= Config.BEAST_TIDE_MAX_CONCURRENT_ENEMIES, "第 3 波同屏怪物总数仍不得超过 8 只")
+
+	var boss_monster: CharacterBody3D = null
+	for m_var: Variant in world_builder.get_night_monsters():
+		var m: CharacterBody3D = m_var as CharacterBody3D
+		if m.monster_level == 3 and m.is_boss:
+			boss_monster = m
+			break
+	_assert_true(boss_monster != null, "第 7 晚第 3 波必须生成 Lv3 狂暴野狗头领")
+	if boss_monster != null:
+		_assert_eq(boss_monster.display_name, "Lv3 狂暴野狗头领", "Boss 显示名必须严格为 Lv3 狂暴野狗头领")
+		_assert_true(boss_monster.get_collision_layer_value(Config.LAYER_ENEMY), "Lv3 狂暴野狗头领必须开启 Layer 5 enemy")
+		_assert_eq(boss_monster.max_health, 140, "第 7 晚 Lv3 狂暴野狗头领生命值应为 140")
+		_assert_eq(boss_monster.shelter_attack, 28, "第 7 晚 Lv3 狂暴野狗头领对庇护所攻击应为 28")
+		_assert_true(hud.is_boss_hp_visible(), "Boss 存活期间 HUD 顶部应显示 Boss 血条")
+		_assert_eq(hud.get_boss_hp_text(), "140/140", "Boss 初始血条数字应为 140/140")
+
+	# ==========================================================================
+	# 25. Slice 5：校验 Boss 攻屋破防公式（Lv3 石屋防御 22 承伤 28 -> 扣 6）与击杀掉落头领兽牙
+	# ==========================================================================
+	_assert_eq(shelter_manager.get_current_level(), 3, "此时庇护所应为 Lv3 普通的石屋")
+	_assert_eq(shelter_manager.get_defense(), 22, "Lv3 普通的石屋防御应为 22")
+	shelter_manager.current_durability = shelter_manager.get_max_durability()
+	_shelter_damage_events.clear()
+	var boss_atk: int = boss_monster.shelter_attack if boss_monster != null else 28
+	var dmg_lv3_vs_boss: int = shelter_manager.apply_monster_attack(boss_atk, "Lv3 狂暴野狗头领")
+	_assert_eq(dmg_lv3_vs_boss, 6, "Lv3 普通的石屋（防御 22）承受 Lv3 狂暴野狗头领（攻击 28）撞击应精确扣 6 耐久")
+	_assert_eq(shelter_manager.get_current_durability(), 894, "承伤后 Lv3 石屋耐久应为 894/900")
+	_assert_true(_shelter_damage_events.size() == 1 and not bool(_shelter_damage_events[-1]["blocked"]), "Boss 破防扣血时 blocked 必须为 false")
+
+	if boss_monster != null:
+		var boss_fang_before: int = stats.get_item_count("boss_fang")
+		var fur_before_boss: int = stats.get_item_count("fur")
+		var bosses_killed_before: int = stats.bosses_killed
+		var dagger_hit: int = int(Config.get_tool_config("iron_dagger")["attack_damage"])
+		while not boss_monster.is_dead():
+			boss_monster.apply_hit(dagger_hit, player.global_position, 0.0, 0.0)
+		_assert_true(boss_monster.is_dead(), "Lv3 狂暴野狗头领生命归零后应死亡")
+		_assert_eq(stats.get_item_count("boss_fang"), boss_fang_before + 1, "击杀 Boss 后背包头领兽牙应 +1")
+		_assert_eq(stats.get_item_count("fur"), fur_before_boss + 3, "击杀 Boss 后背包毛皮应 +3")
+		_assert_eq(stats.bosses_killed, bosses_killed_before + 1, "击杀 Boss 后 bosses_killed 统计应递增")
+		_assert_true(hud.get_resource_summary_text().contains("头领兽牙 %d" % (boss_fang_before + 1)), "HUD 资源条应同步显示头领兽牙")
+		_assert_true(not hud.is_boss_hp_visible(), "Boss 被击杀后顶部 Boss 血条应自动隐藏")
+		await process_frame
+		_assert_true(not is_instance_valid(boss_monster), "被击杀的 Lv3 狂暴野狗头领应从场景树释放")
+
+	# ==========================================================================
+	# 26. Slice 5：校验坚持至第 8 天清晨 06:00 触发 7 天主线通关弹窗
+	# ==========================================================================
+	day_night_cycle.advance_to_next_phase()
+	_assert_eq(day_night_cycle.get_current_day(), 8, "第 7 晚结束后应进入第 8 天清晨")
+	_assert_eq(day_night_cycle.get_current_phase(), "day", "第 8 天清晨应为 day 时段")
+	_assert_eq(_victory_summaries.size(), 1, "到达第 8 天清晨应准确触发 1 次 EventBus.victory_triggered")
+	_assert_true(day_night_cycle.has_won_main_goal, "触发通关后 has_won_main_goal 应为 true")
+	_assert_true(day_night_cycle.is_paused, "弹出主线通关结算窗时昼夜时钟应暂停")
+	_assert_true(hud.is_victory_visible(), "触发通关后 HUD 应显示七日通关结算弹窗")
+	_assert_true(player.is_victory_open(), "弹出通关窗时玩家控制器应暂停操作")
+	_assert_eq(chat_channel.get_alive_survivors(), 284, "第 7 晚兽潮结束后 9527 区存活数应为 284")
+	_assert_true(hud.get_victory_summary_text().contains("普通的石屋"), "通关结算摘要应展示当前庇护所名称")
+
+	# ==========================================================================
+	# 27. Slice 5：校验无缝进入无尽模式、第 14 天无尽兽潮且不重复弹出主线通关
+	# ==========================================================================
+	day_night_cycle.enter_endless_mode()
+	_assert_eq(_endless_entered_count, 1, "调用 enter_endless_mode() 应发射 1 次 EventBus.endless_mode_entered")
+	_assert_true(day_night_cycle.is_endless_mode, "进入无尽模式后 is_endless_mode 应为 true")
+	_assert_true(not day_night_cycle.is_paused, "进入无尽模式后昼夜时钟应恢复推进")
+	_assert_true(not hud.is_victory_visible(), "进入无尽模式后通关结算窗应关闭")
+	_assert_true(not player.is_victory_open(), "进入无尽模式后玩家应恢复正常控制")
+	_assert_true(hud.is_showing_endless_mode(), "HUD 应切换至无尽模式标记")
+	_assert_true(hud.get_day_label_text().contains("无尽模式"), "HUD 顶部天数显示应包含 无尽模式 前缀")
+
+	# 清理第 7 晚残留撤离野怪
+	for m_var: Variant in world_builder.get_night_monsters():
+		var m: CharacterBody3D = m_var as CharacterBody3D
+		if is_instance_valid(m):
+			for _step: int in range(6):
+				if is_instance_valid(m) and not m.is_dead():
+					m._physics_process(0.5)
+	await process_frame
+
+	# 推进至第 14 天夜晚：应触发第 2 轮无尽兽潮（数值温和强化 +15%）
+	var waves_before_d14: int = _beast_tide_waves.size()
+	day_night_cycle.jump_to_day_hour(14, 19.2)
+	_assert_eq(day_night_cycle.get_current_day(), 14, "无尽模式应可推进至第 14 天")
+	_assert_true(world_builder.is_beast_tide_active(), "无尽模式第 14 天夜晚应再次触发无尽兽潮")
+	_assert_true(
+		_beast_tide_waves.size() > waves_before_d14 and int(_beast_tide_waves[-1]["day"]) == 14,
+		"第 14 天夜晚应发射对应无尽兽潮波次信号"
+	)
+	var d14_monsters: Array = world_builder.get_night_monsters()
+	_assert_true(d14_monsters.size() > 0, "第 14 天无尽兽潮应刷新夜间野怪")
+	if d14_monsters.size() > 0:
+		var scaled_pup: CharacterBody3D = d14_monsters[0] as CharacterBody3D
+		_assert_true(scaled_pup.max_health > 30, "第 14 天第 2 轮无尽兽潮野怪生命应按 +15% 温和强化（>30）")
+
+	# 熬过第 14 晚到达第 15 天清晨：不应重复弹出主线通关，存活数保持保底不归零
+	day_night_cycle.advance_to_next_phase()
+	_assert_eq(day_night_cycle.get_current_day(), 15, "第 14 晚结束后应递增至第 15 天")
+	_assert_eq(_victory_summaries.size(), 1, "无尽模式推进天数不应重复触发主线通关弹窗")
+	_assert_true(not hud.is_victory_visible(), "无尽模式第 15 天不应重新弹出主线通关窗")
+	_assert_true(
+		chat_channel.get_alive_survivors() >= Config.REGION_MIN_SURVIVORS,
+		"无尽模式存活人数应平滑递减且保底不归零"
+	)
+
+	# ==========================================================================
+	# 28. Slice 4 回归：校验玩家生命归零触发失败弹窗并锁定操作
 	# ==========================================================================
 	stats.apply_damage(999.0, "Lv2 成年野狗")
 	_assert_eq(_game_over_reasons.size(), 1, "玩家生命归零应触发 EventBus.game_over_triggered")
@@ -950,10 +1138,10 @@ func _run_all_tests() -> void:
 	_assert_true(player.is_game_over(), "触发失败后玩家控制器应进入锁定停止状态")
 
 	if _failed:
-		print("=== Slice 1 + Slice 2 + Slice 3 + Slice 4 Headless Smoke Test FAILED ===")
+		print("=== Slice 1 + Slice 2 + Slice 3 + Slice 4 + Slice 5 Headless Smoke Test FAILED ===")
 		quit(1)
 	else:
-		print("=== Slice 1 + Slice 2 + Slice 3 + Slice 4 Headless Smoke Test PASSED (All assertions succeeded) ===")
+		print("=== Slice 1 + Slice 2 + Slice 3 + Slice 4 + Slice 5 Headless Smoke Test PASSED (All assertions succeeded) ===")
 		quit(0)
 
 
@@ -981,6 +1169,23 @@ func _on_shelter_damaged(raw_atk: int, actual_dmg: int, current_hp: int, max_hp:
 
 func _on_game_over_triggered(reason: String) -> void:
 	_game_over_reasons.append(reason)
+
+
+func _on_beast_tide_wave_started(day: int, wave_index: int, total_waves: int, has_boss: bool) -> void:
+	_beast_tide_waves.append({
+		"day": day,
+		"wave_index": wave_index,
+		"total_waves": total_waves,
+		"has_boss": has_boss,
+	})
+
+
+func _on_victory_triggered(stats_summary: Dictionary) -> void:
+	_victory_summaries.append(stats_summary)
+
+
+func _on_endless_mode_entered() -> void:
+	_endless_entered_count += 1
 
 
 func _step_physics_frames(count: int) -> void:
