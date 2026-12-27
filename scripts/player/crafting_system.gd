@@ -51,11 +51,12 @@ func can_upgrade_shelter() -> Dictionary:
 	var next_cfg: Dictionary = Config.get_shelter_config(next_level)
 	var cost: Dictionary = next_cfg.get("upgrade_cost", {}) as Dictionary
 
-	if _survival_stats == null or not _survival_stats.has_items(cost):
+	var inside: bool = _shelter_manager != null and _shelter_manager.can_use_indoor_station(_player_ref)
+	if not inside or _survival_stats == null or not _survival_stats.has_items(cost):
 		return {
 			"ok": false,
 			"maxed": false,
-			"reason": "升级材料不足",
+			"reason": "升级材料不足" if inside else "请进屋后使用升级牌",
 			"next_level": next_level,
 			"next_config": next_cfg,
 			"cost": cost,
@@ -96,6 +97,38 @@ func try_upgrade_shelter() -> bool:
 # ==============================================================================
 # 基础工作台：工具与简易武器制作校验与执行
 # ==============================================================================
+func _can_manage_gear() -> bool:
+	return get_shelter_level() >= 1 and _shelter_manager.can_use_indoor_station(_player_ref)
+
+
+func toggle_storage(tool_id: String) -> bool:
+	return _can_manage_gear() and _survival_stats.toggle_tool_storage(tool_id)
+
+
+func kit_requirement(id: String) -> String:
+	if not Config.FIELD_KITS.has(id) or not _can_manage_gear():
+		return "需在屋内工作台"
+	var kit: Dictionary = Config.FIELD_KITS[id]
+	if _survival_stats.get_item_count(id) > 0:
+		return "已装配 · 剩 %d 次" % _survival_stats.get_item_count(id)
+	if not kit.tool.is_empty() and not _survival_stats.has_tool(kit.tool):
+		return "需先制作" + Config.get_tool_config(kit.tool).name
+	if not _survival_stats.has_items(kit.cost):
+		return "材料不足"
+	return ""
+
+
+func craft_kit(id: String) -> bool:
+	if not kit_requirement(id).is_empty():
+		return false
+	var kit: Dictionary = Config.FIELD_KITS[id]
+	if not _survival_stats.consume_items(kit.cost):
+		return false
+	_survival_stats.add_item(id, kit.uses)
+	EventBus.toast_requested.emit("已装配%s · 可用 %d 次" % [kit.name, kit.uses], "gain")
+	return true
+
+
 func can_craft_tool(tool_id: String) -> Dictionary:
 	if not Config.TOOLS.has(tool_id):
 		return {"ok": false, "reason": "未知配方", "owned": false, "locked": true, "cost": {}}

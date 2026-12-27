@@ -37,7 +37,9 @@ const NIGHT_DURATION_SEC: float = 120.0
 const PHASE_DAY_START_HOUR: float = 6.0
 const PHASE_DUSK_START_HOUR: float = 18.0
 const PHASE_NIGHT_START_HOUR: float = 19.0
-const DAILY_REGEN_PROBABILITY: float = 0.35
+const DAWN_REGEN_RATIO := 0.65
+const DAY_REGEN_RATIO := 0.30
+const NIGHT_PACK_INTERVAL := 16.0
 
 # --- Slice 4 屋内修补与火把击退配置 ---
 const SHELTER_REPAIR_HOLD_DURATION: float = 0.5
@@ -60,17 +62,21 @@ const REGION_CODE: String = "9527"
 const REGION_TOTAL_SURVIVORS: int = 1000
 const REGION_MIN_SURVIVORS: int = 42
 
-# --- 灰盒林间空地参数 ---
-const WORLD_GROUND_SIZE: float = 80.0
-const WORLD_TREE_COUNT: int = 22
+# --- 林地与旧版内圈布局 ---
+const WORLD_GROUND_SIZE: float = 144.0
+const FOREST_LIMIT := WORLD_GROUND_SIZE * 0.5 - 2.0
+const NEAR_WORLD_TREE_COUNT := 22
+const WORLD_TREE_COUNT: int = 76
 const WORLD_TREE_MIN_DIST: float = 9.0
 const WORLD_TREE_MAX_DIST: float = 34.0
 const WORLD_TREE_MIN_SPACING: float = 4.5
-const WORLD_ROCK_COUNT: int = 12
+const NEAR_WORLD_ROCK_COUNT := 12
+const WORLD_ROCK_COUNT: int = 40
 const WORLD_ROCK_MIN_DIST: float = 8.2
 const WORLD_ROCK_MAX_DIST: float = 30.0
 const WORLD_ROCK_MIN_SPACING: float = 3.5
-const WORLD_IRON_ORE_COUNT: int = 7
+const NEAR_WORLD_IRON_ORE_COUNT := 7
+const WORLD_IRON_ORE_COUNT: int = 22
 const WORLD_IRON_MIN_DIST: float = 14.0
 const WORLD_IRON_MAX_DIST: float = 33.0
 const WORLD_IRON_MIN_SPACING: float = 5.0
@@ -85,6 +91,7 @@ const HUNGER_DECAY_PER_SEC: float = 100.0 / 720.0
 const THIRST_DECAY_PER_SEC: float = 100.0 / 600.0
 const STARVATION_HP_LOSS_PER_SEC: float = 1.5
 const DEHYDRATION_HP_LOSS_PER_SEC: float = 2.0
+const WATER_CAPACITY := 3
 const WATER_THIRST_RESTORE: float = 35.0
 const BREAD_HUNGER_RESTORE: float = 35.0
 const COOKED_RABBIT_HUNGER_RESTORE: float = 55.0
@@ -106,7 +113,7 @@ const DEBUG_GRANT_SUPPLIES: Dictionary = {
 # --- Slice 2/3/4/5 初始背包与物品命名 ---
 const DEFAULT_EQUIPPED_TOOL: String = "rusty_hatchet"
 const INITIAL_INVENTORY: Dictionary = {
-	"water": 3,
+	"water": WATER_CAPACITY,
 	"bread": 3,
 	"wood": 0,
 	"stone": 0,
@@ -119,6 +126,16 @@ const INITIAL_INVENTORY: Dictionary = {
 	"boss_fang": 0,
 	"cooked_rabbit": 0,
 	"cooked_chicken": 0,
+}
+
+# 制作后直接装配，剩余耐用次数与物资一同保存。
+const FIELD_KITS := {
+	"padding": {"name": "羽绒护垫", "cost": {"fur": 2, "feather": 4},
+		"uses": 10, "power": 2, "tool": "", "effect": "被野狗咬中时减伤"},
+	"spear_tip": {"name": "兽牙矛尖", "cost": {"fang": 3, "wood": 1},
+		"uses": 20, "power": 4, "tool": "wooden_spear", "effect": "木矛对野狗伤害增加"},
+	"dagger_edge": {"name": "头领牙刃", "cost": {"boss_fang": 1, "iron_ore": 1},
+		"uses": 40, "power": 6, "tool": "iron_dagger", "effect": "铁制短刀对野狗伤害增加"},
 }
 
 const ITEM_NAMES: Dictionary = {
@@ -172,10 +189,12 @@ const GATHERABLES: Dictionary = {
 }
 
 # --- Slice 2 白天生物生态生成与边界配置 ---
-const WORLD_RABBIT_COUNT: int = 5
-const WORLD_CHICKEN_COUNT: int = 5
+const NEAR_WORLD_RABBIT_COUNT := 5
+const WORLD_RABBIT_COUNT: int = 12
+const NEAR_WORLD_CHICKEN_COUNT := 5
+const WORLD_CHICKEN_COUNT: int = 12
 const ANIMAL_MIN_DIST_FROM_CENTER: float = 7.8
-const ANIMAL_MAX_DIST_FROM_CENTER: float = 34.0
+const ANIMAL_MAX_DIST_FROM_CENTER: float = 68.0
 const ANIMAL_SPAWN_MIN_DIST: float = 9.0
 const ANIMAL_SPAWN_MAX_DIST: float = 25.0
 

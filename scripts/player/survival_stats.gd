@@ -9,6 +9,7 @@ var health: float = Config.MAX_HEALTH
 var hunger: float = Config.MAX_HUNGER
 var thirst: float = Config.MAX_THIRST
 var equipped_tool_id: String = Config.DEFAULT_EQUIPPED_TOOL
+var stored_tools: Array[String] = []
 var owned_tools: Array[String] = [Config.DEFAULT_EQUIPPED_TOOL]
 var inventory: Dictionary = {}
 var decay_enabled: bool = true
@@ -75,6 +76,7 @@ func _reset_initial_state() -> void:
 	hunger = Config.MAX_HUNGER
 	thirst = Config.MAX_THIRST
 	equipped_tool_id = Config.DEFAULT_EQUIPPED_TOOL
+	stored_tools.clear()
 	owned_tools = [Config.DEFAULT_EQUIPPED_TOOL]
 	inventory = Config.INITIAL_INVENTORY.duplicate()
 	monsters_killed = 0
@@ -156,10 +158,20 @@ func emit_all_states() -> void:
 	EventBus.equipped_item_changed.emit(equipped_tool_id)
 
 
+func refill_water() -> bool:
+	var missing := Config.WATER_CAPACITY - get_item_count("water")
+	if missing <= 0:
+		EventBus.toast_requested.emit("水瓶已满，按 1 喝水", "info")
+		return false
+	add_item("water", missing)
+	EventBus.toast_requested.emit("泉水已装满 · 矿泉水 +%d，按 1 喝水" % missing, "gain")
+	return true
+
+
 func consume_water() -> bool:
 	var count: int = get_item_count("water")
 	if count <= 0:
-		EventBus.toast_requested.emit("矿泉水已耗尽，无法喝水", "warn")
+		EventBus.toast_requested.emit("水喝完了，出屋沿小径走 7 米，到右手边的泉眼按 E 装水", "warn")
 		return false
 	if thirst >= Config.MAX_THIRST - 0.01:
 		EventBus.toast_requested.emit("口渴值已满，暂不需要喝水", "info")
@@ -280,8 +292,32 @@ func unlock_tool(tool_id: String, auto_equip: bool = false) -> bool:
 	return true
 
 
+func carried_tools() -> Array[String]:
+	var result: Array[String] = []
+	for tool: String in owned_tools:
+		if not stored_tools.has(tool):
+			result.append(tool)
+	return result
+
+
+func toggle_tool_storage(tool_id: String) -> bool:
+	if not has_tool(tool_id):
+		return false
+	if stored_tools.has(tool_id):
+		stored_tools.erase(tool_id)
+	else:
+		if carried_tools().size() <= 1:
+			EventBus.toast_requested.emit("至少保留一件随身工具", "warn")
+			return false
+		stored_tools.append(tool_id)
+		if equipped_tool_id == tool_id:
+			return equip_tool(carried_tools()[0])
+	_emit_inventory()
+	return true
+
+
 func equip_tool(tool_id: String) -> bool:
-	if not owned_tools.has(tool_id):
+	if not owned_tools.has(tool_id) or stored_tools.has(tool_id):
 		return false
 	equipped_tool_id = tool_id
 	EventBus.equipped_item_changed.emit(equipped_tool_id)
@@ -289,28 +325,52 @@ func equip_tool(tool_id: String) -> bool:
 
 
 func cycle_equipped_tool(step: int = 1) -> String:
-	if owned_tools.size() <= 1:
+	var carried := carried_tools()
+	if carried.size() <= 1:
 		return equipped_tool_id
-	var idx: int = owned_tools.find(equipped_tool_id)
-	if idx < 0:
-		idx = 0
-	var next_idx: int = posmod(idx + step, owned_tools.size())
-	var next_tool_id: String = owned_tools[next_idx]
+	var idx := carried.find(equipped_tool_id)
+	var next_tool_id := carried[posmod(idx + step, carried.size())]
 	if next_tool_id != equipped_tool_id:
 		equip_tool(next_tool_id)
 		EventBus.toast_requested.emit("切换装备：%s" % get_equipped_tool_name(), "info")
 	return equipped_tool_id
 
 
+func active_weapon_kit() -> String:
+	for id: String in Config.FIELD_KITS:
+		if Config.FIELD_KITS[id].tool == equipped_tool_id and get_item_count(id) > 0:
+			return id
+	return ""
+
+
+func use_kit(id: String) -> int:
+	var uses := get_item_count(id)
+	if uses <= 0:
+		return 0
+	var kit: Dictionary = Config.FIELD_KITS[id]
+	inventory[id] = uses - 1
+	_emit_inventory()
+	if uses == 1:
+		EventBus.toast_requested.emit("%s已用尽，可回工作台补做" % kit.name, "info")
+	return kit.power
+
+
 func _on_items_gained(drops: Dictionary, source_name: String) -> void:
 	if drops.is_empty():
 		return
 	var gained_parts: Array[String] = []
+	var hints: Array[String] = []
 	for key: Variant in drops.keys():
 		var item_id: String = String(key)
 		var amount: int = int(drops[key])
 		if amount <= 0:
 			continue
+		if get_item_count(item_id) == 0:
+			match item_id:
+				"fur": hints.append("毛皮可升级木屋、做火把、短刀和护垫")
+				"feather": hints.append("羽毛配毛皮可做羽绒护垫")
+				"fang": hints.append("兽牙配木材可做兽牙矛尖")
+				"boss_fang": hints.append("头领兽牙配铁矿石可做头领牙刃")
 		inventory[item_id] = get_item_count(item_id) + amount
 		if item_id == "wood":
 			total_wood_gathered += amount
@@ -321,6 +381,8 @@ func _on_items_gained(drops: Dictionary, source_name: String) -> void:
 
 	_emit_inventory()
 	var summary: String = "、".join(gained_parts)
+	if not hints.is_empty():
+		EventBus.toast_requested.emit("材料用途 · " + "，".join(hints), "info")
 	if source_name.is_empty():
 		EventBus.toast_requested.emit("获得 %s" % summary, "gain")
 	else:

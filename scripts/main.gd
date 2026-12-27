@@ -15,7 +15,12 @@ const CraftingSystemScript = preload("res://scripts/player/crafting_system.gd")
 const ChatChannelScript = preload("res://scripts/ui/chat_channel.gd")
 const HudBuilderScript = preload("res://scripts/ui/hud_builder.gd")
 
-var world_builder: Node3D
+const PauseMenu = preload("res://scripts/ui/pause_menu.gd")
+const RunSave = preload("res://scripts/core/run_save.gd")
+var save_prefix := "user://region_9527_"
+var _save_elapsed := 0.0
+var _fallback := false
+var world_builder: WorldBuilderScript
 var day_night_cycle: DayNightCycleScript
 var shelter_manager: Node3D
 var shelter_shield: Node3D
@@ -24,10 +29,13 @@ var survival_stats: SurvivalStatsScript
 var crafting_system: CraftingSystemScript
 var chat_channel: ChatChannelScript
 var hud: CanvasLayer
+var pause_menu: PauseMenu
 
 
 func _ready() -> void:
+	var data := _start_session()
 	world_builder = WorldBuilderScript.new()
+	world_builder.restoring = not data.is_empty()
 	world_builder.name = "WorldBuilder"
 	add_child(world_builder)
 
@@ -71,8 +79,93 @@ func _ready() -> void:
 
 	# 同步首帧昼夜时钟、庇护所状态、安全区、生理数值、背包、手持装备与 9527 号区域频道
 	add_child(Feedback.new())
+	if not data.is_empty():
+		RunSave.restore(self, data)
 	day_night_cycle.sync_initial_state()
 	shelter_manager.sync_initial_state()
 	shelter_shield.sync_initial_state(player)
 	player.sync_initial_ui_state()
 	chat_channel.sync_initial_state()
+	pause_menu = PauseMenu.new()
+	pause_menu.setup(self)
+	if not data.is_empty():
+		if day_night_cycle.has_won_main_goal and not day_night_cycle.is_endless_mode:
+			day_night_cycle.has_won_main_goal = false
+			day_night_cycle._check_and_trigger_main_victory()
+		EventBus.toast_requested.emit("已从备份恢复进度" if _fallback else "已恢复第 %d 天的进度" % day_night_cycle.current_day, "info")
+	elif _fallback:
+		EventBus.toast_requested.emit("自动档无法读取，按 F6 尝试手动档", "warn")
+
+
+func _start_session() -> Dictionary:
+	var tree := get_tree()
+	if tree.has_meta("next_run"):
+		var pending: Dictionary = tree.get_meta("next_run")
+		tree.remove_meta("next_run")
+		save_prefix = pending.prefix
+		_fallback = pending.fallback
+		return pending.data
+	if tree.current_scene != self:
+		# 独立装配的测试场景不访问玩家存档。
+		save_prefix = ""
+	if save_prefix.is_empty():
+		return {}
+	return _read_slot("auto")
+
+
+func _read_slot(slot: String) -> Dictionary:
+	var path := save_prefix + slot + ".sav"
+	var data := RunSave.read(path)
+	_fallback = data.is_empty() and (FileAccess.file_exists(path) or FileAccess.file_exists(path + ".bak"))
+	if _fallback:
+		data = RunSave.read(path + ".bak")
+	return data
+
+
+func save_run(slot: String) -> bool:
+	if save_prefix.is_empty() or player.is_game_over() or not is_inside_tree():
+		return false
+	var ok := RunSave.write(save_prefix + slot + ".sav", RunSave.capture(self))
+	if not ok:
+		EventBus.toast_requested.emit("存档失败，请检查磁盘空间与写入权限", "danger")
+	elif slot == "manual":
+		EventBus.toast_requested.emit("已手动保存 · F6 读取", "gain")
+	return ok
+
+
+func restart_run(data: Dictionary = {}) -> void:
+	var tree := get_tree()
+	tree.set_meta("next_run", {"data": data, "prefix": save_prefix, "fallback": _fallback and not data.is_empty()})
+	if tree.reload_current_scene() != OK:
+		tree.remove_meta("next_run")
+		EventBus.toast_requested.emit("无法重新加载场景", "danger")
+
+
+func _input(event: InputEvent) -> void:
+	if save_prefix.is_empty() or not event is InputEventKey or not event.pressed or event.echo:
+		return
+	match event.keycode:
+		KEY_F5:
+			if not player.is_game_over():
+				save_run("manual")
+		KEY_F3, KEY_F6:
+			var slot := "manual" if event.keycode == KEY_F6 else "auto"
+			var data := _read_slot(slot)
+			if data.is_empty():
+				EventBus.toast_requested.emit("存档损坏或版本不兼容" if _fallback else "尚未保存该进度", "warn")
+			else:
+				restart_run.call_deferred(data)
+
+
+func _process(delta: float) -> void:
+	if save_prefix.is_empty() or player.is_game_over() or player.is_victory_open():
+		return
+	_save_elapsed += delta
+	if _save_elapsed >= 30.0:
+		_save_elapsed = 0.0
+		save_run("auto")
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
+		save_run("auto")

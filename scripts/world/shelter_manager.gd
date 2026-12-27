@@ -96,7 +96,7 @@ func _init_shared_materials() -> void:
 
 
 func build_shelter(level: int = 0, player: Node3D = null, emit_upgrade_signal: bool = false) -> void:
-	var old_interior_size: float = get_interior_size() if not _shelter_config.is_empty() else 3.0
+	var was_inside := player != null and can_use_indoor_station(player)
 
 	if _structure_root != null:
 		remove_child(_structure_root)
@@ -126,16 +126,27 @@ func build_shelter(level: int = 0, player: Node3D = null, emit_upgrade_signal: b
 
 	_build_shell(_shelter_config, current_level)
 
-	if player != null:
-		_adjust_player_after_rebuild(player, old_interior_size)
+	if was_inside:
+		ensure_player_inside_bounds(player)
 
 	if emit_upgrade_signal:
 		EventBus.shelter_upgraded.emit(current_level, get_shelter_status())
 
 
+func can_use_indoor_station(player: Node3D) -> bool:
+	if player == null:
+		return false
+	var p := to_local(player.global_position)
+	var half_in := get_interior_size() * 0.5
+	if absf(p.x) < float(_shelter_config["door_width"]) * 0.5 and p.z < -half_in + Config.PLAYER_CAPSULE_RADIUS:
+		return false
+	return (absf(p.x) < half_in and absf(p.z) < half_in
+		and p.y >= -0.05 and p.y < float(_shelter_config["wall_height"]) - Config.PLAYER_EYE_HEIGHT)
+
+
 func upgrade_to_level(new_level: int, player: Node3D = null) -> bool:
 	var clamped: int = clampi(new_level, 0, Config.MAX_SHELTER_LEVEL)
-	if clamped <= current_level:
+	if clamped <= current_level or (player != null and not can_use_indoor_station(player)):
 		return false
 	build_shelter(clamped, player, true)
 	return true
@@ -209,7 +220,8 @@ func _build_shell(cfg: Dictionary, tier: int) -> void:
 
 
 func _build_upgrade_board(half_in: float) -> void:
-	var board: StaticBody3D = InteractableScript.new()
+	var board := InteractableScript.new()
+	board.access_check = can_use_indoor_station
 	board.name = "ShelterUpgradeBoard"
 	var label_name: String = "庇护所升级牌" if current_level < Config.MAX_SHELTER_LEVEL else "庇护所信息牌"
 	var verb: String = "升级" if current_level < Config.MAX_SHELTER_LEVEL else "查看"
@@ -266,7 +278,8 @@ func _build_operable_door(door_width: float, door_height: float, wall_center_off
 
 
 func _build_workbench(half_in: float, tier: int) -> void:
-	var bench: StaticBody3D = InteractableScript.new()
+	var bench := InteractableScript.new()
+	bench.access_check = can_use_indoor_station
 	bench.name = "BasicWorkbench"
 	bench.configure_station("workbench", "基础工作台", "使用", true)
 
@@ -335,7 +348,8 @@ func _build_campfire(half_in: float) -> void:
 
 
 func _build_storage_chest(half_in: float) -> void:
-	var chest: StaticBody3D = InteractableScript.new()
+	var chest := InteractableScript.new()
+	chest.access_check = can_use_indoor_station
 	chest.name = "SimpleStorageChest"
 	chest.configure_station("storage", "简易储物箱", "查看", true)
 
@@ -528,20 +542,6 @@ func is_point_inside_interior(world_pos: Vector3) -> bool:
 func get_outer_half_extent() -> float:
 	var wall_thick: float = float(_shelter_config.get("wall_thickness", 0.16))
 	return get_interior_size() * 0.5 + wall_thick
-
-
-## 热替换升级后防卡墙保护：确保玩家不被新墙体或新功能台卡住
-func _adjust_player_after_rebuild(player: Node3D, _old_interior_size: float) -> void:
-	var p: Vector3 = player.global_position
-	var wall_thick: float = float(_shelter_config.get("wall_thickness", 0.20))
-	var half_in: float = get_interior_size() * 0.5
-	var outer_half: float = half_in + wall_thick + Config.PLAYER_CAPSULE_RADIUS + 0.25
-
-	# 如果玩家原本就在屋外很远的位置，不需要拉回室内
-	if absf(p.x) > outer_half or absf(p.z) > outer_half:
-		return
-
-	ensure_player_inside_bounds(player)
 
 
 ## 将玩家坐标约束在当前庇护所室内安全空位，避开墙体与全部功能台包络

@@ -8,6 +8,11 @@
 # 本机开发环境说明
 /agents_local.md
 
+# 本地游戏存档（含从 user:// 复制到仓库的副本、备份及临时档）
+*.sav
+*.sav.*
+region_9527_display.cfg
+
 # 本地参考图、试玩截图和其他临时资料
 /temp/
 /tmp/

@@ -13,6 +13,8 @@ const HAND_REST_POS: Vector3 = Vector3(0.421, -0.282, -0.53)
 const HAND_REST_ROT_DEG: Vector3 = Vector3(-4.0, -13.0, -10.0)
 const MAX_STATION_INTERACT_DIST: float = 3.4
 
+var _near_ridge := false
+var _last_ground := Vector3(0, 0.05, 0)
 var _head_pivot: Node3D
 var _camera: Camera3D
 var _collision_shape: CollisionShape3D
@@ -260,7 +262,8 @@ func apply_monster_damage(raw_dmg: int, attacker_name: String = "") -> void:
 	_trigger_camera_shake(0.24, 0.048)
 	if _survival_stats != null:
 		EventBus.sound_requested.emit("bite")
-		_survival_stats.apply_damage(float(raw_dmg), attacker_name)
+		var damage := maxi(1, raw_dmg - _survival_stats.use_kit("padding"))
+		_survival_stats.apply_damage(float(damage), attacker_name)
 
 
 func _trigger_camera_shake(duration: float, intensity: float) -> void:
@@ -370,13 +373,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _is_headless():
 		return
 
-	if event is InputEventKey:
-		var key_event: InputEventKey = event as InputEventKey
-		if key_event.pressed and not key_event.echo and key_event.keycode == KEY_ESCAPE:
-			_set_mouse_captured(false)
-			get_viewport().set_input_as_handled()
-			return
-
 	if event is InputEventMouseButton:
 		var mouse_btn: InputEventMouseButton = event as InputEventMouseButton
 		if mouse_btn.button_index == MOUSE_BUTTON_LEFT:
@@ -420,6 +416,8 @@ func _process(delta: float) -> void:
 	if _repair_warn_cooldown > 0.0:
 		_repair_warn_cooldown = maxf(0.0, _repair_warn_cooldown - delta)
 
+	if _hud != null and _shelter_manager != null:
+		_hud.update_home_direction(to_local(_shelter_manager.global_position))
 	_update_camera_shake(delta)
 	_update_hand_walk_bob(delta)
 	_update_torch_flicker(delta)
@@ -431,7 +429,34 @@ func _process(delta: float) -> void:
 			try_primary_action()
 
 
+func restore_pose(pos: Vector3, yaw: float, pitch: float, motion: Vector3) -> void:
+	position = pos
+	rotation.y = yaw
+	_pitch_rad = pitch
+	_head_pivot.rotation.x = pitch
+	velocity = motion
+	_check_forest_edge()
+	reset_physics_interpolation()
+
+
+func _check_forest_edge() -> void:
+	var distance := maxf(absf(position.x), absf(position.z))
+	if not position.is_finite() or distance > Config.FOREST_LIMIT or position.y < -3.0:
+		position = _last_ground
+		velocity = Vector3.ZERO
+		reset_physics_interpolation()
+		return
+	if is_on_floor() and position.y > -1.0:
+		_last_ground = position
+	if distance >= Config.FOREST_LIMIT - 2.5 and not _near_ridge:
+		_near_ridge = true
+		EventBus.toast_requested.emit("9527 区边界 · 岩壁挡住了去路，沿山脚折返吧", "info")
+	elif distance < Config.FOREST_LIMIT - 4.0:
+		_near_ridge = false
+
+
 func _physics_process(delta: float) -> void:
+	_check_forest_edge()
 	if _is_game_over or _is_victory_open:
 		velocity.x = 0.0
 		velocity.z = 0.0
@@ -528,7 +553,11 @@ func try_primary_action() -> bool:
 						impact_kind = "repel"
 						collider.apply_hit(atk_dmg, global_position, Config.TORCH_KNOCKBACK_STRENGTH, Config.TORCH_STUN_DURATION)
 					else:
-						collider.apply_hit(atk_dmg, global_position, 0.0, 0.0)
+						var kit_id := _survival_stats.active_weapon_kit()
+						if not kit_id.is_empty():
+							atk_dmg += int(Config.FIELD_KITS[kit_id].power)
+						if collider.apply_hit(atk_dmg, global_position, 0.0, 0.0) and not kit_id.is_empty():
+							_survival_stats.use_kit(kit_id)
 				elif kind == "animal":
 					var atk_dmg: int = int(tool_cfg.get("attack_damage", 8))
 					collider.apply_hit(atk_dmg, global_position)
@@ -698,6 +727,8 @@ func _update_hover_target(force: bool) -> void:
 					var within_limit: bool = true
 					if (kind == "station" or kind == "door" or kind == "repair_pillar") and _camera != null:
 						within_limit = _camera.global_position.distance_to(_interact_ray.get_collision_point()) <= MAX_STATION_INTERACT_DIST
+					if raw_info.get("station_type") in ["upgrade", "workbench", "storage"]:
+						within_limit = within_limit and _shelter_manager != null and _shelter_manager.can_use_indoor_station(self)
 					if within_limit:
 						matched_interact_ray = true
 						if kind == "repair_pillar":

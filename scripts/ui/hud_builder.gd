@@ -39,6 +39,9 @@ var _shelter_stats_label: Label
 var _shelter_hp_bar: ProgressBar
 var _shield_label: Label
 var _safe_zone_label: Label
+var _home_label: Label
+var _kit_label: Label
+var _bench_page := 0
 var _chat_timeout: Timer
 var _chat_log: RichTextLabel
 var _clock_mark: Mark
@@ -416,6 +419,22 @@ func _build_top_left_panel(parent: Control) -> void:
 		15
 	)
 	vbox.add_child(_safe_zone_label)
+	_home_label = _create_status_label("HomeDirection", "", P.GOLD, 14)
+	_home_label.hide()
+	vbox.add_child(_home_label)
+	_kit_label = _create_status_label("KitUses", "", P.MINT, 14)
+	_kit_label.hide()
+	vbox.add_child(_kit_label)
+
+
+func update_home_direction(local_home: Vector3) -> void:
+	var distance := Vector2(local_home.x, local_home.z).length()
+	_home_label.visible = distance >= 25.0
+	if not _home_label.visible:
+		return
+	var sector := posmod(roundi(atan2(local_home.x, -local_home.z) * 4.0 / PI), 8)
+	var directions := ["正前方", "右前方", "右侧", "右后方", "正后方", "左后方", "左侧", "左前方"]
+	_home_label.text = "回屋  ·  %s  %d 米" % [directions[sector], roundi(distance)]
 
 
 func _build_top_center_tide_and_boss(parent: Control) -> void:
@@ -541,7 +560,7 @@ func _build_area_chat_preview(parent: Control) -> void:
 	header.add_child(Mark.icon("radio", P.MINT))
 	header.add_child(_survivor_count_label)
 
-	header.add_child(_create_status_label("ChatExpandHint", "Tab  频道 / 按键", P.DIM, 12))
+	header.add_child(_create_status_label("ChatExpandHint", "Tab  频道    Esc  菜单", P.DIM, 12))
 
 	var sep := HSeparator.new()
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -909,7 +928,7 @@ func _build_game_over_overlay(parent: Control) -> void:
 
 func _on_restart_pressed() -> void:
 	if is_inside_tree():
-		get_tree().reload_current_scene()
+		get_tree().current_scene.restart_run()
 
 
 func toggle_chat_history() -> void:
@@ -925,6 +944,7 @@ func open_modal(modal_type: String) -> void:
 	if _is_game_over or _is_victory_visible or modal_type.is_empty():
 		return
 	var was_open: bool = not _active_modal_type.is_empty()
+	_bench_page = 0
 	_active_modal_type = modal_type
 	if _modal_backdrop != null:
 		_modal_backdrop.visible = true
@@ -1038,6 +1058,11 @@ func _populate_upgrade_modal() -> void:
 	_modal_content_box.add_child(card)
 
 
+func _select_bench_page(index: int) -> void:
+	_bench_page = index
+	_rebuild_modal_content()
+
+
 func _populate_workbench_modal() -> void:
 	_modal_title_label.text = "基础工作台"
 	var cur_lv: int = _crafting_system.get_shelter_level() if _crafting_system != null else 0
@@ -1047,6 +1072,23 @@ func _populate_workbench_modal() -> void:
 	if _crafting_system == null:
 		return
 	var stats: Node = _crafting_system.get_survival_stats()
+	var tabs := HBoxContainer.new()
+	_modal_content_box.add_child(tabs)
+	var titles := ["制作工具", "工具寄存", "狩猎材料"]
+	for i in titles.size():
+		var tab := _create_action_button(titles[i], P.ACTIVE if _bench_page == i else P.SECONDARY, true)
+		tab.name = "BenchPage%d" % i
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.pressed.connect(_select_bench_page.bind(i))
+		tabs.add_child(tab)
+	if _bench_page == 1:
+		_modal_subtitle_label.text = "寄存在屋里的装备不会出现在 Q / 滚轮切换中。至少随身保留一件。"
+		_add_tool_storage(stats)
+		return
+	if _bench_page == 2:
+		_modal_subtitle_label.text = "制成后自动装配，次数用尽可补做。毛皮也可用于升级木屋、制作火把和短刀。"
+		_add_kit_recipes()
+		return
 	var equipped_id: String = stats.get_equipped_tool_id() if stats != null else ""
 
 	for tool_id: String in Config.WORKBENCH_RECIPES_ORDER:
@@ -1081,7 +1123,10 @@ func _populate_workbench_modal() -> void:
 		_append_cost_badges(cost_row, cost)
 
 		var btn: Button
-		if owned:
+		if stats.stored_tools.has(tool_id):
+			btn = _create_action_button("取回工具", P.SECONDARY, true)
+			btn.pressed.connect(_crafting_system.toggle_storage.bind(tool_id))
+		elif owned:
 			var is_equipped: bool = (tool_id == equipped_id)
 			btn = _create_action_button("已装备" if is_equipped else "点击装备", P.SECONDARY if not is_equipped else P.CARD, not is_equipped)
 			if not is_equipped:
@@ -1153,7 +1198,7 @@ func _populate_campfire_modal() -> void:
 
 func _populate_storage_modal() -> void:
 	_modal_title_label.text = "简易储物箱"
-	_modal_subtitle_label.text = "Lv3 普通的石屋解锁：查看当前全部物资储备与已打造装备"
+	_modal_subtitle_label.text = "与工作台共用寄存工具。Q / 滚轮只切换随身装备。"
 	if _crafting_system == null:
 		return
 	var stats: Node = _crafting_system.get_survival_stats()
@@ -1191,29 +1236,68 @@ func _populate_storage_modal() -> void:
 	inv_vbox.add_child(_create_status_label("InvLine3", line3, P.TEXT, 14))
 	_modal_content_box.add_child(inv_card)
 
-	var tools_card := _create_modal_row_panel()
-	var tools_vbox := VBoxContainer.new()
-	tools_vbox.add_theme_constant_override("separation", 6)
-	tools_card.add_child(tools_vbox)
-	tools_vbox.add_child(_create_status_label("ToolsTitle", "已拥有工具与防身武器（点击快速装备）", P.SKY, 15))
+	_add_tool_storage(stats)
 
-	var owned_list: Array[String] = stats.get_owned_tools()
-	var equipped_id: String = stats.get_equipped_tool_id()
-	var btn_row := HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 8)
-	tools_vbox.add_child(btn_row)
-	for tid: String in owned_list:
-		var t_name: String = String(Config.get_tool_config(tid).get("name", tid))
-		var is_eq: bool = (tid == equipped_id)
-		var btn := _create_action_button(t_name + (" ✓" if is_eq else ""), P.ACTIVE if is_eq else P.SECONDARY, not is_eq)
-		btn.custom_minimum_size = Vector2(92.0, 34.0)
-		if not is_eq:
-			btn.pressed.connect(func() -> void:
-				stats.equip_tool(tid)
-			)
-		btn_row.add_child(btn)
 
-	_modal_content_box.add_child(tools_card)
+func _add_tool_storage(stats: Node) -> void:
+	var carried: Array[String] = stats.carried_tools()
+	var card := _create_modal_row_panel()
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 8)
+	card.add_child(list)
+	_modal_content_box.add_child(card)
+	list.add_child(_create_status_label("ToolsTitle", "随身 %d 件    /    屋内 %d 件" % [
+		carried.size(), stats.stored_tools.size()], P.GOLD, 15))
+	for id: String in stats.get_owned_tools():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		list.add_child(row)
+		var stored := not carried.has(id)
+		var equipped: bool = stats.get_equipped_tool_id() == id
+		row.add_child(Mark.icon(id, P.SKY if stored else P.GOLD, 32))
+		var title := _create_status_label("Tool", Config.get_tool_config(id).name, P.TEXT, 15)
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(title)
+		var state := "已寄存" if stored else ("手持中" if equipped else "随身")
+		var label := _create_status_label("State", state, P.SKY if stored else P.MINT, 14)
+		label.custom_minimum_size.x = 80
+		row.add_child(label)
+		var equip := _create_action_button("装备", P.SECONDARY, not stored and not equipped)
+		equip.custom_minimum_size.x = 80
+		equip.pressed.connect(stats.equip_tool.bind(id))
+		row.add_child(equip)
+		var transfer := _create_action_button("取回" if stored else "寄存", P.ACTIVE if stored else P.SECONDARY,
+			stored or carried.size() > 1)
+		transfer.name = "Transfer_" + id
+		transfer.custom_minimum_size.x = 100
+		transfer.pressed.connect(_crafting_system.toggle_storage.bind(id))
+		row.add_child(transfer)
+
+
+func _add_kit_recipes() -> void:
+	for id: String in Config.FIELD_KITS:
+		var kit: Dictionary = Config.FIELD_KITS[id]
+		var card := _create_modal_row_panel()
+		var row := HBoxContainer.new()
+		card.add_child(row)
+		_modal_content_box.add_child(card)
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(info)
+		info.add_child(_create_status_label("Name", kit.name, P.GOLD, 16))
+		info.add_child(_create_status_label("Effect", "%s %d 点  ·  可用 %d 次" % [
+			kit.effect, kit.power, kit.uses], P.TEXT, 14))
+		var costs := HBoxContainer.new()
+		costs.add_theme_constant_override("separation", 12)
+		info.add_child(costs)
+		_append_cost_badges(costs, kit.cost)
+		var reason: String = _crafting_system.kit_requirement(id)
+		var make := _create_action_button("制作并装配" if reason.is_empty() else reason, P.ACTIVE, reason.is_empty())
+		make.name = "Craft_" + id
+		make.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		make.custom_minimum_size = Vector2(159, 38)
+		make.pressed.connect(_crafting_system.craft_kit.bind(id))
+		row.add_child(make)
 
 
 func _populate_chat_history_modal() -> void:
@@ -1228,10 +1312,19 @@ func _populate_chat_history_modal() -> void:
 	_modal_subtitle_label.text = "当前区域存活：%d / %d   |   按 [Tab] 或 [Esc] 关闭并返回" % [alive_cnt, total_cnt]
 
 	var keys := _create_status_label("bindings",
-		"WASD  移动     Space  跳跃     左键  采集 / 攻击     E  交互或开关门     按住 E  屋内修补\nQ / 滚轮  切换装备     1  喝水     2  吃面包     3  吃烤肉     Esc  关闭面板或释放鼠标\nT  下一时段     F7  发物资     F8  扣状态     F9  回满     F10 / F11  第 7 / 4 天黄昏", P.MUTE, 13)
+		"WASD  移动     Space  跳跃     左键  采集 / 攻击     E  交互或开关门     按住 E  屋内修补\nQ / 滚轮  切换装备     1  喝水     2  吃面包     3  吃烤肉     Esc  暂停菜单 / 关闭面板\n门前小径右侧按 E 装水     Lv1 工作台可寄存工具、加工狩猎材料\nF5  手动存档     F6  读取手动档     F3  读取自动档     每 30 秒和正常退出时自动保存\nT  下一时段     F7  发物资     F8  扣状态     F9  回满     F10 / F11  第 7 / 4 天黄昏", P.MUTE, 13)
 	_modal_content_box.add_child(keys)
 	var bar := _chat_log.get_v_scroll_bar()
 	bar.value = bar.max_value
+
+
+func restore_session(expired: bool, endless: bool) -> void:
+	if expired:
+		_on_shield_expired()
+	if endless:
+		_on_endless_mode_entered()
+	for record: Dictionary in _chat_channel.get_message_history():
+		_append_chat_record(record)
 
 
 func _append_chat_record(record: Dictionary) -> void:
@@ -1683,6 +1776,13 @@ func _update_stat_bar(bar: ProgressBar, lbl: Label, value: float, max_val: float
 
 
 func _on_inventory_changed(inventory: Dictionary) -> void:
+	var uses: Array[String] = []
+	for id: String in Config.FIELD_KITS:
+		var count := int(inventory.get(id, 0))
+		if count > 0:
+			uses.append("%s  ·  剩余 %d 次" % [Config.FIELD_KITS[id].name, count])
+	_kit_label.visible = not uses.is_empty()
+	_kit_label.text = "\n".join(uses)
 	var water_cnt: int = int(inventory.get("water", 0))
 	var bread_cnt: int = int(inventory.get("bread", 0))
 	var cooked_cnt: int = int(inventory.get("cooked_rabbit", 0)) + int(inventory.get("cooked_chicken", 0))

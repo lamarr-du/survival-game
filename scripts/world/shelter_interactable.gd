@@ -5,6 +5,7 @@ extends StaticBody3D
 
 const Config = preload("res://scripts/core/game_config.gd")
 
+var access_check: Callable
 var interact_type: String = "upgrade"
 var display_name: String = "庇护所升级牌"
 var action_verb: String = "交互"
@@ -81,7 +82,10 @@ func get_interact_info() -> Dictionary:
 	}
 
 
-func interact(_interactor: Node = null) -> bool:
+func interact(interactor: Node = null) -> bool:
+	if access_check.is_valid() and not access_check.call(interactor):
+		EventBus.toast_requested.emit("请进屋后再操作", "warn")
+		return false
 	if interact_type == "door":
 		toggle_door()
 		return true
@@ -89,6 +93,11 @@ func interact(_interactor: Node = null) -> bool:
 		return false
 	EventBus.station_interacted.emit(interact_type)
 	return true
+
+
+func restore_door(open: bool) -> void:
+	is_door_open = open
+	_door_hinge_pivot.rotation_degrees.y = _door_open_angle_deg if open else 0.0
 
 
 func toggle_door() -> void:

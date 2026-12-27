@@ -7,9 +7,11 @@ const GatherableNodeScript = preload("res://scripts/world/gatherable_node.gd")
 const DayAnimalScript = preload("res://scripts/entities/day_animal.gd")
 const NightMonsterScript = preload("res://scripts/entities/night_monster.gd")
 
+const Spring = preload("res://scripts/world/spring.gd")
 const Landscape = preload("res://scripts/assets/landscape.gd")
 const G = preload("res://scripts/assets/geometry.gd")
 
+var restoring := false
 var _ground_body: StaticBody3D
 var _trees_root: Node3D
 var _rocks_root: Node3D
@@ -23,6 +25,7 @@ var _spawned_rock_count: int = 0
 var _spawned_iron_ore_count: int = 0
 var _occupied_positions: Array[Vector2] = []
 
+var _last_forest_hour := -1
 var _regen_serial: int = 100
 var _pending_night_spawns: Array[Dictionary] = []
 var _is_night_spawning_active: bool = false
@@ -46,10 +49,17 @@ func _ready() -> void:
 	_occupied_positions.clear()
 	_build_daytime_atmosphere()
 	_build_ground()
+	var spring := Spring.new()
+	spring.name = "Spring"
+	spring.position = Vector3(1.6, 0, -7.2)
+	add_child(spring)
 	_build_trees()
 	_build_gatherable_rocks()
 	_build_gatherable_iron_ores()
 	_build_day_animals()
+	if not restoring:
+		populate_outer_forest()
+	EventBus.time_updated.connect(_on_forest_time)
 	_monsters_root = Node3D.new()
 	_monsters_root.name = "NightMonsters"
 	add_child(_monsters_root)
@@ -134,6 +144,14 @@ func _build_ground() -> void:
 	_ground_body.set_collision_layer_value(Config.LAYER_WORLD, true)
 
 	Landscape.ground(_ground_body)
+	for side in 4:
+		var wall := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(Config.WORLD_GROUND_SIZE, 24, 2)
+		wall.shape = box
+		wall.rotation.y = side * PI * 0.5
+		wall.position = wall.basis.z * (Config.FOREST_LIMIT + 1.0)
+		_ground_body.add_child(wall)
 	add_child(_ground_body)
 	if DisplayServer.get_name() != "headless":
 		Landscape.dress(self)
@@ -143,6 +161,8 @@ func _build_trees() -> void:
 	_trees_root = Node3D.new()
 	_trees_root.name = "Pines"
 	add_child(_trees_root)
+	if restoring:
+		return
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = Config.WORLD_LAYOUT_SEED
@@ -151,7 +171,7 @@ func _build_trees() -> void:
 	var attempts: int = 0
 	var max_attempts: int = 400
 
-	while placed_positions.size() < Config.WORLD_TREE_COUNT and attempts < max_attempts:
+	while placed_positions.size() < Config.NEAR_WORLD_TREE_COUNT and attempts < max_attempts:
 		attempts += 1
 		var angle: float = rng.randf_range(0.0, TAU)
 		var dist: float = rng.randf_range(Config.WORLD_TREE_MIN_DIST, Config.WORLD_TREE_MAX_DIST)
@@ -184,6 +204,7 @@ func _create_gatherable_tree(
 	var tree: GatherableNodeScript = GatherableNodeScript.new()
 	tree.name = "Pine_%02d" % index
 	tree.position = pos + Vector3.UP * Landscape.altitude(pos.x, pos.z)
+	tree.set_meta("layout_state", rng.state)
 	tree.rotation.y = rng.randf_range(0.0, TAU)
 	tree.configure_from_type("tree")
 
@@ -212,6 +233,8 @@ func _build_gatherable_rocks() -> void:
 	_rocks_root = Node3D.new()
 	_rocks_root.name = "GatherableRocks"
 	add_child(_rocks_root)
+	if restoring:
+		return
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = Config.WORLD_LAYOUT_SEED + 101
@@ -224,7 +247,7 @@ func _build_gatherable_rocks() -> void:
 
 	var placed_count: int = 0
 	for preset: Vector2 in seed_candidates:
-		if placed_count >= Config.WORLD_ROCK_COUNT:
+		if placed_count >= Config.NEAR_WORLD_ROCK_COUNT:
 			break
 		if _is_too_close_to_list(preset, _occupied_positions, 2.8):
 			continue
@@ -239,7 +262,7 @@ func _build_gatherable_rocks() -> void:
 
 	var attempts: int = 0
 	var max_attempts: int = 400
-	while placed_count < Config.WORLD_ROCK_COUNT and attempts < max_attempts:
+	while placed_count < Config.NEAR_WORLD_ROCK_COUNT and attempts < max_attempts:
 		attempts += 1
 		var angle: float = rng.randf_range(0.0, TAU)
 		var dist: float = rng.randf_range(Config.WORLD_ROCK_MIN_DIST, Config.WORLD_ROCK_MAX_DIST)
@@ -271,6 +294,7 @@ func _create_gatherable_rock(
 	var rock: GatherableNodeScript = GatherableNodeScript.new()
 	rock.name = "RockPile_%02d" % index
 	rock.position = pos + Vector3.UP * Landscape.altitude(pos.x, pos.z)
+	rock.set_meta("layout_state", rng.state)
 	rock.rotation.y = rng.randf_range(0.0, TAU)
 	rock.configure_from_type("rock")
 
@@ -298,6 +322,8 @@ func _build_gatherable_iron_ores() -> void:
 	_iron_ores_root = Node3D.new()
 	_iron_ores_root.name = "GatherableIronOres"
 	add_child(_iron_ores_root)
+	if restoring:
+		return
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = Config.WORLD_LAYOUT_SEED + 151
@@ -309,7 +335,7 @@ func _build_gatherable_iron_ores() -> void:
 
 	var placed_count: int = 0
 	for preset: Vector2 in seed_candidates:
-		if placed_count >= Config.WORLD_IRON_ORE_COUNT:
+		if placed_count >= Config.NEAR_WORLD_IRON_ORE_COUNT:
 			break
 		if _is_too_close_to_list(preset, _occupied_positions, 3.0):
 			continue
@@ -324,7 +350,7 @@ func _build_gatherable_iron_ores() -> void:
 
 	var attempts: int = 0
 	var max_attempts: int = 400
-	while placed_count < Config.WORLD_IRON_ORE_COUNT and attempts < max_attempts:
+	while placed_count < Config.NEAR_WORLD_IRON_ORE_COUNT and attempts < max_attempts:
 		attempts += 1
 		var angle: float = rng.randf_range(0.0, TAU)
 		var dist: float = rng.randf_range(Config.WORLD_IRON_MIN_DIST, Config.WORLD_IRON_MAX_DIST)
@@ -353,6 +379,7 @@ func _create_gatherable_iron_ore(
 	var ore: GatherableNodeScript = GatherableNodeScript.new()
 	ore.name = "IronOre_%02d" % index
 	ore.position = pos + Vector3.UP * Landscape.altitude(pos.x, pos.z)
+	ore.set_meta("layout_state", rng.state)
 	ore.rotation.y = rng.randf_range(0.0, TAU)
 	ore.configure_from_type("iron_ore")
 
@@ -382,6 +409,8 @@ func _build_day_animals() -> void:
 	_animals_root = Node3D.new()
 	_animals_root.name = "DayAnimals"
 	add_child(_animals_root)
+	if restoring:
+		return
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = Config.WORLD_LAYOUT_SEED + 202
@@ -391,8 +420,8 @@ func _build_day_animals() -> void:
 	var rabbit_presets: Array[Vector2] = [Vector2(-2.6, -11.5)]
 	var chicken_presets: Array[Vector2] = [Vector2(3.1, -12.4)]
 
-	_spawn_animal_group(1, Config.WORLD_RABBIT_COUNT, "WhiteRabbit", rabbit_presets, animal_positions, rng)
-	_spawn_animal_group(2, Config.WORLD_CHICKEN_COUNT, "Chicken", chicken_presets, animal_positions, rng)
+	_spawn_animal_group(1, Config.NEAR_WORLD_RABBIT_COUNT, "WhiteRabbit", rabbit_presets, animal_positions, rng)
+	_spawn_animal_group(2, Config.NEAR_WORLD_CHICKEN_COUNT, "Chicken", chicken_presets, animal_positions, rng)
 
 
 func _spawn_animal_group(
@@ -442,7 +471,7 @@ func _create_day_animal(level: int, node_name: String, pos_xz: Vector2, seed_val
 
 
 # ==============================================================================
-# Slice 4 + Slice 5：每日 06:00 局部资源再生、普通夜间刷怪与第 7 晚/无尽三波兽潮调度
+# Slice 4 + Slice 5：每日三次局部资源再生、普通夜间刷怪与第 7 晚/无尽三波兽潮调度
 # ==============================================================================
 func _process(delta: float) -> void:
 	if _is_victory_paused:
@@ -450,9 +479,15 @@ func _process(delta: float) -> void:
 	if _tide_active:
 		_process_beast_tide(delta)
 		return
-	if not _is_night_spawning_active or _pending_night_spawns.is_empty():
+	if not _is_night_spawning_active:
 		return
+	var previous := int(_night_elapsed / Config.NIGHT_PACK_INTERVAL)
 	_night_elapsed += delta
+	var interval := int(_night_elapsed / Config.NIGHT_PACK_INTERVAL)
+	if interval > previous and _night_elapsed < Config.NIGHT_DURATION_SEC - 5.0:
+		_spawn_patrol(interval)
+	if _pending_night_spawns.is_empty():
+		return
 	var remaining: Array[Dictionary] = []
 	for entry: Dictionary in _pending_night_spawns:
 		if _night_elapsed >= float(entry.get("delay", 0.0)):
@@ -464,6 +499,33 @@ func _process(delta: float) -> void:
 		else:
 			remaining.append(entry)
 	_pending_night_spawns = remaining
+
+
+func _spawn_patrol(interval: int) -> void:
+	var day: int = get_parent().day_night_cycle.current_day
+	var cap := 5 if day <= 3 else (6 if day == 4 else 7)
+	var active := get_night_monsters()
+	var count := mini(2, cap - active.size())
+	if count <= 0:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Config.WORLD_LAYOUT_SEED + day * 991 + interval * 43
+	var angles: Array[float] = []
+	var occupied := _collect_active_occupied_positions()
+	var player: Node3D = get_parent().player
+	var player_pos := Vector2(player.position.x, player.position.z)
+	for monster: NightMonsterScript in active:
+		occupied.append(Vector2(monster.position.x, monster.position.z))
+	var mult := Config.get_endless_stat_multiplier(day) if _is_endless_mode else 1.0
+	for i in count:
+		for attempt in 16:
+			var pos := _pick_night_spawn_position(rng, angles)
+			if pos.distance_to(player_pos) < 10.0 or _is_too_close_to_list(pos, occupied, 1.6):
+				continue
+			var level := 2 if day >= 5 and i == 1 and interval % 2 == 0 else 1
+			spawn_night_monster(level, pos, mult)
+			occupied.append(pos)
+			break
 
 
 func _stop_night_spawning() -> void:
@@ -483,7 +545,7 @@ func _on_day_started(new_day: int) -> void:
 	_stop_night_spawning()
 	EventBus.boss_hp_changed.emit("", 0, 0, false)
 	if new_day > Config.INITIAL_DAY:
-		_regenerate_daily_resources(new_day)
+		_replenish(new_day, 6, Config.DAWN_REGEN_RATIO)
 
 
 func _on_phase_changed(day: int, new_phase: String) -> void:
@@ -602,7 +664,7 @@ func _schedule_night_monster_wave(day: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = Config.WORLD_LAYOUT_SEED + day * 977 + _monster_serial * 13
 
-	# Day 1-3: 3 只 Lv1 小野狗；Day 4: 4 只 Lv1 小野狗；Day 5+: 3 只 Lv1 小野狗 + 2 只 Lv2 成年野狗
+	# 保留开场节奏，后续巡猎队按在场数量补充。
 	var immediate_levels: Array[int] = []
 	var delayed_levels: Array[int] = []
 	if day <= 3:
@@ -671,87 +733,76 @@ func get_active_beast_tide_wave() -> int:
 	return _tide_wave_index
 
 
-func _regenerate_daily_resources(day_num: int) -> void:
+func _on_forest_time(day: int, hour: float, phase: String) -> void:
+	# 首次同步只记录时间，避免读档重复补给。
+	var stamp := day * 24 + int(hour)
+	if phase == "day" and _last_forest_hour >= day * 24:
+		for target: int in [10, 14]:
+			if _last_forest_hour < day * 24 + target and hour >= target:
+				_replenish(day, target, Config.DAY_REGEN_RATIO)
+	_last_forest_hour = stamp
+
+
+func populate_outer_forest() -> void:
+	# 新开局和旧存档只补新增面积对应的数量，不还原已采空的内圈。
+	_replenish(0, 0, 1.0, true)
+	_spawned_tree_count = _trees_root.get_child_count()
+	_spawned_rock_count = _rocks_root.get_child_count()
+	_spawned_iron_ore_count = _iron_ores_root.get_child_count()
+
+
+func _replenish(day: int, hour: int, ratio: float, outer_only := false) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = Config.WORLD_LAYOUT_SEED + day_num * 541
-
-	var occupied: Array[Vector2] = _collect_active_occupied_positions()
-	var safe_min_r: float = maxf(Config.ANIMAL_MIN_DIST_FROM_CENTER, 8.2)
-	var regenerated_total: int = 0
-
-	# 1. 树木局部再生（约 35% 概率补回空缺，不超过初始上限）
-	var active_trees: int = _count_active_gatherables(_trees_root)
-	var missing_trees: int = maxi(0, Config.WORLD_TREE_COUNT - active_trees)
-	for _i: int in range(missing_trees):
-		if rng.randf() > Config.DAILY_REGEN_PROBABILITY:
-			continue
-		var pos_xz: Vector2 = _find_regen_position(rng, maxf(safe_min_r, Config.WORLD_TREE_MIN_DIST), Config.WORLD_TREE_MAX_DIST, occupied, Config.WORLD_TREE_MIN_SPACING)
-		if pos_xz != Vector2.ZERO:
-			_regen_serial += 1
-			occupied.append(pos_xz)
-			var tree_node: GatherableNodeScript = _create_gatherable_tree(_regen_serial, Vector3(pos_xz.x, 0.0, pos_xz.y), rng)
-			_trees_root.add_child(tree_node)
-			regenerated_total += 1
-
-	# 2. 碎石堆局部再生
-	var active_rocks: int = _count_active_gatherables(_rocks_root)
-	var missing_rocks: int = maxi(0, Config.WORLD_ROCK_COUNT - active_rocks)
-	for _i: int in range(missing_rocks):
-		if rng.randf() > Config.DAILY_REGEN_PROBABILITY:
-			continue
-		var pos_xz: Vector2 = _find_regen_position(rng, maxf(safe_min_r, Config.WORLD_ROCK_MIN_DIST), Config.WORLD_ROCK_MAX_DIST, occupied, Config.WORLD_ROCK_MIN_SPACING)
-		if pos_xz != Vector2.ZERO:
-			_regen_serial += 1
-			occupied.append(pos_xz)
-			var rock_node: GatherableNodeScript = _create_gatherable_rock(_regen_serial, Vector3(pos_xz.x, 0.0, pos_xz.y), rng)
-			_rocks_root.add_child(rock_node)
-			regenerated_total += 1
-
-	# 3. 铁矿石局部再生
-	var active_ores: int = _count_active_gatherables(_iron_ores_root)
-	var missing_ores: int = maxi(0, Config.WORLD_IRON_ORE_COUNT - active_ores)
-	for _i: int in range(missing_ores):
-		if rng.randf() > Config.DAILY_REGEN_PROBABILITY:
-			continue
-		var pos_xz: Vector2 = _find_regen_position(rng, Config.WORLD_IRON_MIN_DIST, Config.WORLD_IRON_MAX_DIST, occupied, Config.WORLD_IRON_MIN_SPACING)
-		if pos_xz != Vector2.ZERO:
-			_regen_serial += 1
-			occupied.append(pos_xz)
-			var ore_node: GatherableNodeScript = _create_gatherable_iron_ore(_regen_serial, Vector3(pos_xz.x, 0.0, pos_xz.y), rng)
-			_iron_ores_root.add_child(ore_node)
-			regenerated_total += 1
-
-	# 4. 白天小动物局部再生（小白兔 / 小鸡）
-	var rabbit_alive: int = 0
-	var chicken_alive: int = 0
-	for animal: DayAnimalScript in get_day_animals():
+	rng.seed = Config.WORLD_LAYOUT_SEED + day * 541 + hour * 97
+	var occupied := _collect_active_occupied_positions()
+	var player := get_tree().get_first_node_in_group("player") as Node3D
+	var player_xz := Vector2.INF
+	if player != null:
+		player_xz = Vector2(player.position.x, player.position.z)
+	var rabbits := 0
+	var animals := get_day_animals()
+	for animal: DayAnimalScript in animals:
 		if animal.animal_level == 1:
-			rabbit_alive += 1
-		elif animal.animal_level == 2:
-			chicken_alive += 1
-
-	for _i: int in range(maxi(0, Config.WORLD_RABBIT_COUNT - rabbit_alive)):
-		if rng.randf() > Config.DAILY_REGEN_PROBABILITY:
-			continue
-		var pos_xz: Vector2 = _find_regen_position(rng, Config.ANIMAL_SPAWN_MIN_DIST, Config.ANIMAL_SPAWN_MAX_DIST, occupied, 2.4)
-		if pos_xz != Vector2.ZERO:
+			rabbits += 1
+	var missing := [
+		Config.WORLD_TREE_COUNT - _count_active_gatherables(_trees_root),
+		Config.WORLD_ROCK_COUNT - _count_active_gatherables(_rocks_root),
+		Config.WORLD_IRON_ORE_COUNT - _count_active_gatherables(_iron_ores_root),
+		Config.WORLD_RABBIT_COUNT - rabbits,
+		Config.WORLD_CHICKEN_COUNT - (animals.size() - rabbits),
+	]
+	if outer_only:
+		missing = [
+			Config.WORLD_TREE_COUNT - Config.NEAR_WORLD_TREE_COUNT,
+			Config.WORLD_ROCK_COUNT - Config.NEAR_WORLD_ROCK_COUNT,
+			Config.WORLD_IRON_ORE_COUNT - Config.NEAR_WORLD_IRON_ORE_COUNT,
+			Config.WORLD_RABBIT_COUNT - Config.NEAR_WORLD_RABBIT_COUNT,
+			Config.WORLD_CHICKEN_COUNT - Config.NEAR_WORLD_CHICKEN_COUNT,
+		]
+	var spacing := [Config.WORLD_TREE_MIN_SPACING, Config.WORLD_ROCK_MIN_SPACING,
+		Config.WORLD_IRON_MIN_SPACING, 2.4, 2.4]
+	var min_radius := [Config.WORLD_TREE_MIN_DIST, Config.WORLD_ROCK_MIN_DIST,
+		Config.WORLD_IRON_MIN_DIST, Config.ANIMAL_SPAWN_MIN_DIST, Config.ANIMAL_SPAWN_MIN_DIST]
+	var added := 0
+	for kind in missing.size():
+		for i in ceili(missing[kind] * ratio):
+			var spot := _find_regen_position(rng, min_radius[kind], occupied, spacing[kind],
+				player_xz, outer_only, kind >= 3)
+			if spot == Vector2.ZERO:
+				continue
+			occupied.append(spot)
 			_regen_serial += 1
-			occupied.append(pos_xz)
-			_animals_root.add_child(_create_day_animal(1, "WhiteRabbit_%03d" % _regen_serial, pos_xz, rng.randi()))
-			regenerated_total += 1
-
-	for _i: int in range(maxi(0, Config.WORLD_CHICKEN_COUNT - chicken_alive)):
-		if rng.randf() > Config.DAILY_REGEN_PROBABILITY:
-			continue
-		var pos_xz: Vector2 = _find_regen_position(rng, Config.ANIMAL_SPAWN_MIN_DIST, Config.ANIMAL_SPAWN_MAX_DIST, occupied, 2.4)
-		if pos_xz != Vector2.ZERO:
-			_regen_serial += 1
-			occupied.append(pos_xz)
-			_animals_root.add_child(_create_day_animal(2, "Chicken_%03d" % _regen_serial, pos_xz, rng.randi()))
-			regenerated_total += 1
-
-	if regenerated_total > 0:
-		EventBus.toast_requested.emit("清晨林间资源与小动物已自然再生（+%d 处）" % regenerated_total, "info")
+			var pos := Vector3(spot.x, 0, spot.y)
+			match kind:
+				0: _trees_root.add_child(_create_gatherable_tree(_regen_serial, pos, rng))
+				1: _rocks_root.add_child(_create_gatherable_rock(_regen_serial, pos, rng))
+				2: _iron_ores_root.add_child(_create_gatherable_iron_ore(_regen_serial, pos, rng))
+				3, 4:
+					var prefix := "WhiteRabbit" if kind == 3 else "Chicken"
+					_animals_root.add_child(_create_day_animal(kind - 2, "%s_%03d" % [prefix, _regen_serial], spot, rng.randi()))
+			added += 1
+	if added > 0 and not outer_only:
+		EventBus.toast_requested.emit("林间资源与小动物已补充（+%d 处）" % added, "info")
 
 
 func _collect_active_occupied_positions() -> Array[Vector2]:
@@ -776,20 +827,22 @@ func _count_active_gatherables(root_node: Node3D) -> int:
 	return count
 
 
-func _find_regen_position(
-	rng: RandomNumberGenerator,
-	min_dist: float,
-	max_dist: float,
-	occupied: Array[Vector2],
-	min_spacing: float
-) -> Vector2:
-	for _attempt: int in range(60):
-		var angle: float = rng.randf_range(0.0, TAU)
-		var dist: float = rng.randf_range(min_dist, max_dist)
-		var cand := Vector2(cos(angle) * dist, sin(angle) * dist)
+func _find_regen_position(rng: RandomNumberGenerator, min_dist: float, occupied: Array[Vector2],
+		spacing: float, player: Vector2, outer_only: bool, animal: bool) -> Vector2:
+	var limit := Config.FOREST_LIMIT - 4.0
+	for attempt in 100:
+		# 给近郊保留补给机会，避免扩图后几天内屋旁资源被采空。
+		var radius := 31.0 if not outer_only and rng.randf() < 0.25 else limit
+		var cand := Vector2(rng.randf_range(-radius, radius), rng.randf_range(-radius, radius))
+		if cand.length() < min_dist or cand.distance_squared_to(player) < 64.0:
+			continue
+		if outer_only and cand.length() < 37.0:
+			continue
+		if animal and cand.length() > Config.ANIMAL_MAX_DIST_FROM_CENTER:
+			continue
 		if cand.y < -2.0 and cand.y > -12.0 and absf(cand.x) < 2.6:
 			continue
-		if not _is_too_close_to_list(cand, occupied, min_spacing):
+		if not _is_too_close_to_list(cand, occupied, spacing):
 			return cand
 	return Vector2.ZERO
 
