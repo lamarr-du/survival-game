@@ -95,6 +95,11 @@ func interact(interactor: Node = null) -> bool:
 	return true
 
 
+func restore_door(open: bool) -> void:
+	is_door_open = open
+	_door_hinge_pivot.rotation_degrees.y = _door_open_angle_deg if open else 0.0
+
+
 func toggle_door() -> void:
 	is_door_open = not is_door_open
 	EventBus.sound_requested.emit("door")

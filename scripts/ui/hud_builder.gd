@@ -909,7 +909,7 @@ func _build_game_over_overlay(parent: Control) -> void:
 
 func _on_restart_pressed() -> void:
 	if is_inside_tree():
-		get_tree().reload_current_scene()
+		get_tree().current_scene.restart_run()
 
 
 func toggle_chat_history() -> void:
@@ -1228,10 +1228,19 @@ func _populate_chat_history_modal() -> void:
 	_modal_subtitle_label.text = "当前区域存活：%d / %d   |   按 [Tab] 或 [Esc] 关闭并返回" % [alive_cnt, total_cnt]
 
 	var keys := _create_status_label("bindings",
-		"WASD  移动     Space  跳跃     左键  采集 / 攻击     E  交互或开关门     按住 E  屋内修补\nQ / 滚轮  切换装备     1  喝水     2  吃面包     3  吃烤肉     Esc  关闭面板或释放鼠标\nT  下一时段     F7  发物资     F8  扣状态     F9  回满     F10 / F11  第 7 / 4 天黄昏", P.MUTE, 13)
+		"WASD  移动     Space  跳跃     左键  采集 / 攻击     E  交互或开关门     按住 E  屋内修补\nQ / 滚轮  切换装备     1  喝水     2  吃面包     3  吃烤肉     Esc  关闭面板或释放鼠标\nF5  手动存档     F6  读取手动档     F3  读取自动档     每 30 秒和正常退出时自动保存\nT  下一时段     F7  发物资     F8  扣状态     F9  回满     F10 / F11  第 7 / 4 天黄昏", P.MUTE, 13)
 	_modal_content_box.add_child(keys)
 	var bar := _chat_log.get_v_scroll_bar()
 	bar.value = bar.max_value
+
+
+func restore_session(expired: bool, endless: bool) -> void:
+	if expired:
+		_on_shield_expired()
+	if endless:
+		_on_endless_mode_entered()
+	for record: Dictionary in _chat_channel.get_message_history():
+		_append_chat_record(record)
 
 
 func _append_chat_record(record: Dictionary) -> void:

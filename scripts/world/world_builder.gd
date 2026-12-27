@@ -10,6 +10,7 @@ const NightMonsterScript = preload("res://scripts/entities/night_monster.gd")
 const Landscape = preload("res://scripts/assets/landscape.gd")
 const G = preload("res://scripts/assets/geometry.gd")
 
+var restoring := false
 var _ground_body: StaticBody3D
 var _trees_root: Node3D
 var _rocks_root: Node3D
@@ -151,6 +152,8 @@ func _build_trees() -> void:
 	_trees_root = Node3D.new()
 	_trees_root.name = "Pines"
 	add_child(_trees_root)
+	if restoring:
+		return
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = Config.WORLD_LAYOUT_SEED
@@ -192,6 +195,7 @@ func _create_gatherable_tree(
 	var tree: GatherableNodeScript = GatherableNodeScript.new()
 	tree.name = "Pine_%02d" % index
 	tree.position = pos + Vector3.UP * Landscape.altitude(pos.x, pos.z)
+	tree.set_meta("layout_state", rng.state)
 	tree.rotation.y = rng.randf_range(0.0, TAU)
 	tree.configure_from_type("tree")
 
@@ -220,6 +224,8 @@ func _build_gatherable_rocks() -> void:
 	_rocks_root = Node3D.new()
 	_rocks_root.name = "GatherableRocks"
 	add_child(_rocks_root)
+	if restoring:
+		return
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = Config.WORLD_LAYOUT_SEED + 101
@@ -279,6 +285,7 @@ func _create_gatherable_rock(
 	var rock: GatherableNodeScript = GatherableNodeScript.new()
 	rock.name = "RockPile_%02d" % index
 	rock.position = pos + Vector3.UP * Landscape.altitude(pos.x, pos.z)
+	rock.set_meta("layout_state", rng.state)
 	rock.rotation.y = rng.randf_range(0.0, TAU)
 	rock.configure_from_type("rock")
 
@@ -306,6 +313,8 @@ func _build_gatherable_iron_ores() -> void:
 	_iron_ores_root = Node3D.new()
 	_iron_ores_root.name = "GatherableIronOres"
 	add_child(_iron_ores_root)
+	if restoring:
+		return
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = Config.WORLD_LAYOUT_SEED + 151
@@ -361,6 +370,7 @@ func _create_gatherable_iron_ore(
 	var ore: GatherableNodeScript = GatherableNodeScript.new()
 	ore.name = "IronOre_%02d" % index
 	ore.position = pos + Vector3.UP * Landscape.altitude(pos.x, pos.z)
+	ore.set_meta("layout_state", rng.state)
 	ore.rotation.y = rng.randf_range(0.0, TAU)
 	ore.configure_from_type("iron_ore")
 
@@ -390,6 +400,8 @@ func _build_day_animals() -> void:
 	_animals_root = Node3D.new()
 	_animals_root.name = "DayAnimals"
 	add_child(_animals_root)
+	if restoring:
+		return
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = Config.WORLD_LAYOUT_SEED + 202

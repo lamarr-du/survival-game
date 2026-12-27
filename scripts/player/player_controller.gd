@@ -433,6 +433,16 @@ func _process(delta: float) -> void:
 			try_primary_action()
 
 
+func restore_pose(pos: Vector3, yaw: float, pitch: float, motion: Vector3) -> void:
+	position = pos
+	rotation.y = yaw
+	_pitch_rad = pitch
+	_head_pivot.rotation.x = pitch
+	velocity = motion
+	_check_forest_edge()
+	reset_physics_interpolation()
+
+
 func _check_forest_edge() -> void:
 	var distance := maxf(absf(position.x), absf(position.z))
 	if not position.is_finite() or distance > Config.FOREST_LIMIT or position.y < -3.0:
