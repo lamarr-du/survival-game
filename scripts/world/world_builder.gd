@@ -134,6 +134,14 @@ func _build_ground() -> void:
 	_ground_body.set_collision_layer_value(Config.LAYER_WORLD, true)
 
 	Landscape.ground(_ground_body)
+	for side in 4:
+		var wall := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(Config.WORLD_GROUND_SIZE, 24, 2)
+		wall.shape = box
+		wall.rotation.y = side * PI * 0.5
+		wall.position = wall.basis.z * (Config.FOREST_LIMIT + 1.0)
+		_ground_body.add_child(wall)
 	add_child(_ground_body)
 	if DisplayServer.get_name() != "headless":
 		Landscape.dress(self)

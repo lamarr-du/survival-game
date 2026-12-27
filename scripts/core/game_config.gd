@@ -62,6 +62,7 @@ const REGION_MIN_SURVIVORS: int = 42
 
 # --- 灰盒林间空地参数 ---
 const WORLD_GROUND_SIZE: float = 80.0
+const FOREST_LIMIT := WORLD_GROUND_SIZE * 0.5 - 2.0
 const WORLD_TREE_COUNT: int = 22
 const WORLD_TREE_MIN_DIST: float = 9.0
 const WORLD_TREE_MAX_DIST: float = 34.0

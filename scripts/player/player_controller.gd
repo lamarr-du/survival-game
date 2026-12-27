@@ -13,6 +13,8 @@ const HAND_REST_POS: Vector3 = Vector3(0.421, -0.282, -0.53)
 const HAND_REST_ROT_DEG: Vector3 = Vector3(-4.0, -13.0, -10.0)
 const MAX_STATION_INTERACT_DIST: float = 3.4
 
+var _near_ridge := false
+var _last_ground := Vector3(0, 0.05, 0)
 var _head_pivot: Node3D
 var _camera: Camera3D
 var _collision_shape: CollisionShape3D
@@ -431,7 +433,24 @@ func _process(delta: float) -> void:
 			try_primary_action()
 
 
+func _check_forest_edge() -> void:
+	var distance := maxf(absf(position.x), absf(position.z))
+	if not position.is_finite() or distance > Config.FOREST_LIMIT or position.y < -3.0:
+		position = _last_ground
+		velocity = Vector3.ZERO
+		reset_physics_interpolation()
+		return
+	if is_on_floor() and position.y > -1.0:
+		_last_ground = position
+	if distance >= Config.FOREST_LIMIT - 2.5 and not _near_ridge:
+		_near_ridge = true
+		EventBus.toast_requested.emit("9527 区边界 · 岩壁挡住了去路，沿山脚折返吧", "info")
+	elif distance < Config.FOREST_LIMIT - 4.0:
+		_near_ridge = false
+
+
 func _physics_process(delta: float) -> void:
+	_check_forest_edge()
 	if _is_game_over or _is_victory_open:
 		velocity.x = 0.0
 		velocity.z = 0.0

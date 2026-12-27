@@ -188,15 +188,43 @@ static func dress(parent: Node3D) -> void:
 			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s)
 			instances.append(Transform3D(basis, pos))
 		batch(parent, tuft(kind), instances, "understory_%d" % kind)
+	_build_ridge(parent)
 	for variant in 4:
 		var trees: Array[Transform3D] = []
 		for i in 70:
 			var pos := Vector3.RIGHT.rotated(Vector3.UP, TAU * (i + rng.randf()) / 70.0)
-			pos *= rng.randf_range(40.8, 61.0) / maxf(absf(pos.x), absf(pos.z))
+			pos *= rng.randf_range(EXTENT + 9.0, EXTENT + 24.0) / maxf(absf(pos.x), absf(pos.z))
 			pos.y = rng.randf_range(-2.0, 1.4)
 			var s := rng.randf_range(1.05, 2.9)
 			trees.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), pos))
 		batch(parent, pine(variant, true), trees, "tree_line_%d" % variant)
+
+
+static func _build_ridge(parent: Node3D) -> void:
+	# 连续岩脊压住地形切口，远景松林仅露出树冠。
+	if not G.meshes.has("ridge"):
+		var geo := G.new()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = Config.WORLD_LAYOUT_SEED + 45
+		for side in 4:
+			var angle := side * PI * 0.5
+			for i in range(-EXTENT, EXTENT + 1, 2):
+				var p := Vector3(i, 0, EXTENT + 0.75).rotated(Vector3.UP, angle)
+				p.y = altitude(p.x, p.z) - 0.4
+				var size := Vector3(rng.randf_range(4.6, 6.2), rng.randf_range(4.8, 7.5), 4.3)
+				var tint: Color = P.STONE[rng.randi_range(0, 3)]
+				var rot := Vector3(0, angle + rng.randf_range(-0.16, 0.16), 0)
+				geo.spindle(p, size, tint,
+					[Vector4(0.56, -0.65, 0, 0), Vector4(0.53, 0.18, -0.04, 0),
+					Vector4(0.45, 0.4, 0.03, 0), Vector4(0.49, 0.44, 0.03, 0),
+					Vector4(0.37, 0.69, 0.04, 0), Vector4(0.01, 0.76, 0, 0)],
+					8, rot, 0.0)
+				var foot := p + Vector3.FORWARD.rotated(Vector3.UP, angle) * 1.85
+				geo.spindle(foot, Vector3(3.1, rng.randf_range(1.5, 3.3), 1.85), tint.darkened(0.16),
+					[Vector4(0.54, -0.9, 0, 0), Vector4(0.46, 0.31, 0, 0),
+					Vector4(0.25, 0.48, 0.07, 0), Vector4(0.001, 0.51, 0, 0)], 7, rot, 0.0)
+		geo.bake("ridge")
+	G.mount(parent, G.meshes["ridge"], "Ridge", Vector3.ZERO, false)
 
 
 static func batch(parent: Node3D, mesh: Mesh, instances: Array[Transform3D], label: String) -> void:
