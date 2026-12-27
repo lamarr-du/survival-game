@@ -9,6 +9,7 @@ var health: float = Config.MAX_HEALTH
 var hunger: float = Config.MAX_HUNGER
 var thirst: float = Config.MAX_THIRST
 var equipped_tool_id: String = Config.DEFAULT_EQUIPPED_TOOL
+var owned_tools: Array[String] = [Config.DEFAULT_EQUIPPED_TOOL]
 var inventory: Dictionary = {}
 var decay_enabled: bool = true
 
@@ -33,6 +34,7 @@ func _reset_initial_state() -> void:
 	hunger = Config.MAX_HUNGER
 	thirst = Config.MAX_THIRST
 	equipped_tool_id = Config.DEFAULT_EQUIPPED_TOOL
+	owned_tools = [Config.DEFAULT_EQUIPPED_TOOL]
 	inventory = Config.INITIAL_INVENTORY.duplicate()
 
 
@@ -81,6 +83,7 @@ func _emit_inventory() -> void:
 func emit_all_states() -> void:
 	_emit_stats()
 	_emit_inventory()
+	EventBus.equipped_item_changed.emit(equipped_tool_id)
 
 
 func consume_water() -> bool:
@@ -121,11 +124,112 @@ func consume_bread() -> bool:
 	return true
 
 
+## 快捷键 3：优先食用烤鸡肉，其次烤兔肉，同步回复饥饿与生命
+func consume_cooked_meat(preferred_item: String = "") -> bool:
+	var target_item: String = ""
+	if not preferred_item.is_empty() and get_item_count(preferred_item) > 0:
+		target_item = preferred_item
+	elif get_item_count("cooked_chicken") > 0:
+		target_item = "cooked_chicken"
+	elif get_item_count("cooked_rabbit") > 0:
+		target_item = "cooked_rabbit"
+
+	if target_item.is_empty():
+		EventBus.toast_requested.emit("背包中没有烤肉，请先在 Lv2 简易火堆烤制", "warn")
+		return false
+
+	if hunger >= Config.MAX_HUNGER - 0.01 and health >= Config.MAX_HEALTH - 0.01:
+		EventBus.toast_requested.emit("饥饿与生命值均已满，暂不需要食用烤肉", "info")
+		return false
+
+	var hunger_restore: float = Config.COOKED_CHICKEN_HUNGER_RESTORE if target_item == "cooked_chicken" else Config.COOKED_RABBIT_HUNGER_RESTORE
+	var health_restore: float = Config.COOKED_CHICKEN_HEALTH_RESTORE if target_item == "cooked_chicken" else Config.COOKED_RABBIT_HEALTH_RESTORE
+
+	var before_hunger: float = hunger
+	var before_health: float = health
+	inventory[target_item] = get_item_count(target_item) - 1
+	hunger = minf(Config.MAX_HUNGER, hunger + hunger_restore)
+	health = minf(Config.MAX_HEALTH, health + health_restore)
+
+	var gained_hunger: int = int(roundf(hunger - before_hunger))
+	var gained_health: int = int(roundf(health - before_health))
+	_emit_inventory()
+	_emit_stats()
+	EventBus.toast_requested.emit(
+		"食用 %s：饥饿 +%d、生命 +%d" % [Config.get_item_name(target_item), gained_hunger, gained_health],
+		"heal"
+	)
+	return true
+
+
 func add_item(item_id: String, amount: int) -> void:
 	if amount <= 0:
 		return
 	inventory[item_id] = get_item_count(item_id) + amount
 	_emit_inventory()
+
+
+func has_items(cost: Dictionary) -> bool:
+	for key: Variant in cost.keys():
+		var item_id: String = String(key)
+		var required: int = int(cost[key])
+		if required > 0 and get_item_count(item_id) < required:
+			return false
+	return true
+
+
+func consume_items(cost: Dictionary) -> bool:
+	if not has_items(cost):
+		return false
+	for key: Variant in cost.keys():
+		var item_id: String = String(key)
+		var required: int = int(cost[key])
+		if required > 0:
+			inventory[item_id] = get_item_count(item_id) - required
+	_emit_inventory()
+	return true
+
+
+func has_tool(tool_id: String) -> bool:
+	return owned_tools.has(tool_id)
+
+
+func get_owned_tools() -> Array[String]:
+	return owned_tools.duplicate()
+
+
+func unlock_tool(tool_id: String, auto_equip: bool = false) -> bool:
+	if not Config.TOOLS.has(tool_id):
+		return false
+	if not owned_tools.has(tool_id):
+		owned_tools.append(tool_id)
+	if auto_equip:
+		equip_tool(tool_id)
+	else:
+		_emit_inventory()
+	return true
+
+
+func equip_tool(tool_id: String) -> bool:
+	if not owned_tools.has(tool_id):
+		return false
+	equipped_tool_id = tool_id
+	EventBus.equipped_item_changed.emit(equipped_tool_id)
+	return true
+
+
+func cycle_equipped_tool(step: int = 1) -> String:
+	if owned_tools.size() <= 1:
+		return equipped_tool_id
+	var idx: int = owned_tools.find(equipped_tool_id)
+	if idx < 0:
+		idx = 0
+	var next_idx: int = posmod(idx + step, owned_tools.size())
+	var next_tool_id: String = owned_tools[next_idx]
+	if next_tool_id != equipped_tool_id:
+		equip_tool(next_tool_id)
+		EventBus.toast_requested.emit("切换装备：%s" % get_equipped_tool_name(), "info")
+	return equipped_tool_id
 
 
 func _on_items_gained(drops: Dictionary, source_name: String) -> void:
@@ -151,6 +255,17 @@ func _on_items_gained(drops: Dictionary, source_name: String) -> void:
 		EventBus.toast_requested.emit("%s：获得 %s" % [source_name, summary], "gain")
 
 
+## 调试键 F7：发放一套升级与制作测试物资
+func debug_grant_test_supplies() -> void:
+	for key: Variant in Config.DEBUG_GRANT_SUPPLIES.keys():
+		var item_id: String = String(key)
+		var amount: int = int(Config.DEBUG_GRANT_SUPPLIES[key])
+		if amount > 0:
+			inventory[item_id] = get_item_count(item_id) + amount
+	_emit_inventory()
+	EventBus.toast_requested.emit("[调试 F7] 已发放测试物资（木/石+30、铁矿+15、生肉+3、毛皮/羽毛+5）", "gain")
+
+
 ## 调试键 F8：快速扣减饥饿与口渴，便于验证吃喝回复手感
 func debug_drain_needs(amount: float = Config.DEBUG_DRAIN_AMOUNT) -> void:
 	var drain: float = maxf(0.0, amount)
@@ -174,6 +289,10 @@ func debug_refill_all() -> void:
 
 func get_item_count(item_id: String) -> int:
 	return int(inventory.get(item_id, 0))
+
+
+func get_total_cooked_meat_count() -> int:
+	return get_item_count("cooked_rabbit") + get_item_count("cooked_chicken")
 
 
 func get_inventory_snapshot() -> Dictionary:

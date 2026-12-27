@@ -17,6 +17,8 @@ var max_durability: int = 30
 var current_durability: int = 30
 var drop_item: String = "wood"
 var drop_amount: int = 3
+var required_tool_tier: int = 0
+var tier_hint: String = ""
 
 var _visual_root: Node3D
 var _mesh_instances: Array[MeshInstance3D] = []
@@ -48,6 +50,8 @@ func configure_from_type(type_id: String) -> void:
 	current_durability = max_durability
 	drop_item = String(cfg.get("drop_item", "wood"))
 	drop_amount = int(cfg.get("drop_amount", 3))
+	required_tool_tier = int(cfg.get("required_tool_tier", 0))
+	tier_hint = String(cfg.get("tier_hint", ""))
 	_configure_collision()
 
 
@@ -86,11 +90,20 @@ func get_interact_info() -> Dictionary:
 		"name": display_name,
 		"hp": current_durability,
 		"max_hp": max_durability,
+		"required_tool_tier": required_tool_tier,
 	}
 
 
-func apply_hit(damage: int, _attacker_pos: Vector3 = Vector3.ZERO) -> bool:
-	if _is_depleted or damage <= 0:
+func apply_hit(damage: int, _attacker_pos: Vector3 = Vector3.ZERO, tool_mining_tier: int = 0) -> bool:
+	if _is_depleted:
+		return false
+
+	if tool_mining_tier < required_tool_tier:
+		var msg: String = tier_hint if not tier_hint.is_empty() else "需要更高级的工具才能开采"
+		EventBus.toast_requested.emit(msg, "warn")
+		return false
+
+	if damage <= 0:
 		return false
 
 	current_durability = maxi(0, current_durability - damage)

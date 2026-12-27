@@ -1,5 +1,5 @@
 extends SceneTree
-## Slice 1 + Slice 2 云端无头自动化冒烟测试脚本
+## Slice 1 + Slice 2 + Slice 3 云端无头自动化冒烟测试脚本
 ## 运行方式：godot --headless --path . --script res://tests/smoke_test.gd
 
 const Config = preload("res://scripts/core/game_config.gd")
@@ -14,9 +14,9 @@ func _initialize() -> void:
 
 
 func _run_all_tests() -> void:
-	print("=== Slice 1 + Slice 2 Headless Smoke Test Start ===")
+	print("=== Slice 1 + Slice 2 + Slice 3 Headless Smoke Test Start ===")
 
-	# 1. 基础渲染配置与输入映射校验（Slice 1 + Slice 2）
+	# 1. 基础渲染配置与输入映射校验（Slice 1 + Slice 2 + Slice 3）
 	var render_method: String = String(ProjectSettings.get_setting("rendering/renderer/rendering_method", ""))
 	_assert_eq(render_method, "gl_compatibility", "rendering_method 必须锁定为 gl_compatibility")
 
@@ -30,6 +30,9 @@ func _run_all_tests() -> void:
 		"primary_action",
 		"use_water",
 		"use_bread",
+		"use_cooked_meat",
+		"switch_tool",
+		"debug_grant_supplies",
 		"debug_drain_stats",
 		"debug_refill_stats",
 	]
@@ -40,14 +43,26 @@ func _run_all_tests() -> void:
 			"输入映射未绑定按键事件: %s" % action_name
 		)
 
-	# 2. 校验 Autoload EventBus 已注册及 Slice 2 信号齐全
+	# 2. 校验 Autoload EventBus 已注册及 Slice 1-3 信号齐全
 	var event_bus: Node = root.get_node_or_null("EventBus")
 	_assert_true(event_bus != null, "Autoload EventBus 未加载")
 	if _failed:
 		quit(1)
 		return
 
-	for sig_name: String in ["safe_zone_changed", "stats_changed", "inventory_changed", "target_hovered", "toast_requested", "items_gained"]:
+	var required_signals: Array[String] = [
+		"safe_zone_changed",
+		"stats_changed",
+		"inventory_changed",
+		"target_hovered",
+		"toast_requested",
+		"items_gained",
+		"shelter_upgraded",
+		"equipped_item_changed",
+		"station_interacted",
+		"ui_modal_toggled",
+	]
+	for sig_name: String in required_signals:
 		_assert_true(event_bus.has_signal(sig_name), "EventBus 缺少信号: %s" % sig_name)
 
 	# Autoload 就绪后再动态加载依赖 EventBus 的脚本，避免 SceneTree 编译阶段提前触发解析
@@ -72,18 +87,20 @@ func _run_all_tests() -> void:
 	var shelter_manager: Node3D = main_scene.get_node_or_null("ShelterManager") as Node3D
 	var shelter_shield: Node3D = main_scene.get_node_or_null("ShelterShield") as Node3D
 	var player: CharacterBody3D = main_scene.get_node_or_null("Player") as CharacterBody3D
+	var crafting_system: Node = main_scene.get_node_or_null("CraftingSystem")
 	var hud: CanvasLayer = main_scene.get_node_or_null("HUD") as CanvasLayer
 
 	_assert_true(world_builder != null, "缺少 WorldBuilder 节点")
 	_assert_true(shelter_manager != null, "缺少 ShelterManager 节点")
 	_assert_true(shelter_shield != null, "缺少 ShelterShield 节点")
 	_assert_true(player != null, "缺少 Player 节点")
+	_assert_true(crafting_system != null, "缺少 CraftingSystem 节点")
 	_assert_true(hud != null, "缺少 HUD 节点")
 	if _failed:
 		quit(1)
 		return
 
-	# 校验初始生理数值与初始背包（Slice 2）
+	# 校验初始生理数值与初始背包（Slice 2 回归）
 	var stats: Node = player.get_survival_stats()
 	_assert_true(stats != null, "Player 缺少 SurvivalStats 组件")
 	if _failed:
@@ -99,6 +116,7 @@ func _run_all_tests() -> void:
 	_assert_eq(stats.get_equipped_tool_name(), "生锈手斧", "默认装备工具名称应为 生锈手斧")
 	_assert_eq(hud.get_water_slot_text(), "[1] 矿泉水 x3", "初始 HUD 矿泉水快捷栏不正确")
 	_assert_eq(hud.get_bread_slot_text(), "[2] 面包 x3", "初始 HUD 面包快捷栏不正确")
+	_assert_eq(hud.get_cooked_meat_slot_text(), "[3] 烤肉 x0", "初始 HUD 烤肉快捷栏不正确")
 
 	# 等待物理帧初始化完成
 	await _step_physics_frames(3)
@@ -110,13 +128,15 @@ func _run_all_tests() -> void:
 		is_equal_approx(shelter_manager.get_interior_size(), 3.0),
 		"Lv0 室内尺寸应为 3.0m"
 	)
+	_assert_eq(shelter_manager.get_defense(), 0, "Lv0 防御应为 0")
+	_assert_eq(shelter_manager.get_max_durability(), 100, "Lv0 耐久上限应为 100")
 	_assert_true(
 		absf(player.global_position.x) < 1.2 and absf(player.global_position.z) < 1.2,
 		"玩家应出生在 Lv0 小木屋内部中心附近"
 	)
 	_assert_true(player.get_camera() != null, "Player 缺少 Camera3D")
 
-	# 校验准星射线与手部生锈手斧灰盒（Slice 2）
+	# 校验准星射线与手部生锈手斧灰盒（Slice 2 回归）
 	var interact_ray: RayCast3D = player.get_interact_ray()
 	_assert_true(interact_ray != null, "Player 缺少 InteractRay")
 	if interact_ray != null:
@@ -126,7 +146,7 @@ func _run_all_tests() -> void:
 	var hand_pivot: Node3D = player.get_hand_tool_pivot()
 	_assert_true(hand_pivot != null and hand_pivot.get_node_or_null("RustyHatchetMesh") != null, "Player 相机下方缺少生锈手斧灰盒模型")
 
-	# 6. 校验灰盒世界树木（升级为可采集）、碎石堆数量、位置及低开销环境参数
+	# 6. 校验灰盒世界树木、碎石堆与铁矿石数量、位置及低开销环境参数
 	var tree_count: int = world_builder.get_tree_count()
 	_assert_true(tree_count >= 15 and tree_count <= 25, "灰盒树数量应在 15-25 之间，实际=%d" % tree_count)
 	var sample_tree: StaticBody3D = null
@@ -162,6 +182,21 @@ func _run_all_tests() -> void:
 			if sample_rock == null:
 				sample_rock = rock_body
 
+	var iron_count: int = world_builder.get_iron_ore_count()
+	_assert_true(iron_count >= 6 and iron_count <= 8, "铁矿石数量应在 6-8 之间，实际=%d" % iron_count)
+	var sample_iron: StaticBody3D = null
+	for iron_child: Node in world_builder.get_iron_ores_root().get_children():
+		var iron_body: StaticBody3D = iron_child as StaticBody3D
+		var is_gather_iron: bool = is_instance_of(iron_child, gatherable_script)
+		_assert_true(is_gather_iron, "铁矿石节点应为 GatherableNode")
+		if iron_body != null:
+			_assert_true(iron_body.get_collision_layer_value(Config.LAYER_WORLD), "铁矿石应在 Layer 1 world")
+			_assert_true(iron_body.get_collision_layer_value(Config.LAYER_INTERACTABLE), "铁矿石必须开启 Layer 3 interactable")
+			var iron_dist_xz: float = Vector2(iron_body.position.x, iron_body.position.z).length()
+			_assert_true(iron_dist_xz > 10.0, "铁矿石应分布在保护罩外围空地外圈")
+			if sample_iron == null:
+				sample_iron = iron_body
+
 	var world_env: WorldEnvironment = world_builder.get_world_environment()
 	_assert_true(world_env != null and world_env.environment != null, "缺少 WorldEnvironment")
 	if world_env != null and world_env.environment != null:
@@ -180,7 +215,7 @@ func _run_all_tests() -> void:
 	_assert_true(shelter_body != null, "缺少 ShelterWorldBody")
 	if shelter_body != null:
 		_assert_true(shelter_body.get_collision_layer_value(Config.LAYER_WORLD), "庇护所墙体地板应在 Layer 1 world")
-		_assert_true(not shelter_body.get_collision_layer_value(Config.LAYER_INTERACTABLE), "Slice 1/2 庇护所不应开启 Layer 3 interactable")
+		_assert_true(not shelter_body.get_collision_layer_value(Config.LAYER_INTERACTABLE), "庇护所墙体不应开启 Layer 3 interactable")
 
 	# Player: Layer 2, Mask Layer 1, 绝不与 Layer 6 碰撞
 	_assert_true(player.get_collision_layer_value(Config.LAYER_PLAYER), "玩家应在 Layer 2 player")
@@ -268,10 +303,10 @@ func _run_all_tests() -> void:
 	)
 	_assert_eq(hud.get_safe_zone_label_text(), "安全区：保护罩内", "回罩后 HUD 文案未更新")
 
-	# 10. Slice 2：校验砍树与采石耐久扣减、节点释放与木材/石块入包
+	# 10. Slice 2 回归：校验砍树与采石耐久扣减、节点释放与木材/石块入包
 	var tool_cfg: Dictionary = stats.get_equipped_tool_config()
 	var gather_dmg: int = int(tool_cfg.get("gather_damage", 10))
-	var attack_dmg: int = int(tool_cfg.get("attack_damage", 10))
+	var attack_dmg: int = int(tool_cfg.get("attack_damage", 8))
 
 	_assert_true(sample_tree != null, "未找到可测试的树木节点")
 	if sample_tree != null:
@@ -302,7 +337,7 @@ func _run_all_tests() -> void:
 	_assert_true(hud.get_resource_summary_text().contains("木材 3"), "HUD 资源条未同步木材数量")
 	_assert_true(hud.get_resource_summary_text().contains("石块 2"), "HUD 资源条未同步石块数量")
 
-	# 11. Slice 2：校验生理数值扣减、喝水/吃面包回复与满值防浪费、F8/F9 调试接口
+	# 11. Slice 2 回归：校验生理数值扣减、喝水/吃面包回复与满值防浪费、F8/F9 调试接口
 	stats.decay_enabled = false
 	stats.debug_refill_all()
 	var water_after_refill: int = stats.get_item_count("water")
@@ -339,7 +374,7 @@ func _run_all_tests() -> void:
 	stats.debug_refill_all()
 	_assert_true(is_equal_approx(stats.get_health(), Config.MAX_HEALTH), "F9 回满后生命值应为 100")
 
-	# 12. Slice 2：校验白天生物（5 只 Lv1 小白兔 + 5 只 Lv2 小鸡）、Layer 3 碰撞与击杀掉落
+	# 12. Slice 2 回归：校验白天生物（5 只 Lv1 小白兔 + 5 只 Lv2 小鸡）、Layer 3 碰撞与击杀掉落
 	var animals: Array = world_builder.get_day_animals()
 	var rabbits: Array[CharacterBody3D] = []
 	var chickens: Array[CharacterBody3D] = []
@@ -367,9 +402,10 @@ func _run_all_tests() -> void:
 		var target_rabbit: CharacterBody3D = rabbits[0]
 		_assert_eq(target_rabbit.current_health, 20, "Lv1 小白兔初始耐久应为 20")
 		target_rabbit.apply_hit(attack_dmg, player.global_position)
-		_assert_eq(target_rabbit.current_health, 10, "小白兔受击 1 次后耐久应为 10")
+		_assert_eq(target_rabbit.current_health, 20 - attack_dmg, "小白兔受击 1 次后耐久应正确减少")
 		_assert_eq(int(target_rabbit.state), flee_state, "小白兔受击后应进入 FLEE 逃跑状态")
-		target_rabbit.apply_hit(attack_dmg, player.global_position)
+		while not target_rabbit.is_dead():
+			target_rabbit.apply_hit(attack_dmg, player.global_position)
 		_assert_true(target_rabbit.is_dead(), "小白兔耐久归零后应死亡")
 		_assert_eq(stats.get_item_count("rabbit_meat"), 1, "击败 Lv1 小白兔后背包兔肉应 +1")
 		_assert_eq(stats.get_item_count("fur"), 1, "击败 Lv1 小白兔后背包毛皮应 +1")
@@ -381,9 +417,8 @@ func _run_all_tests() -> void:
 		_assert_eq(target_chicken.current_health, 25, "Lv2 小鸡初始耐久应为 25")
 		target_chicken.apply_hit(attack_dmg, player.global_position)
 		_assert_eq(int(target_chicken.state), flee_state, "小鸡受击后应进入 FLEE 逃跑状态")
-		target_chicken.apply_hit(attack_dmg, player.global_position)
-		_assert_eq(target_chicken.current_health, 5, "小鸡受击 2 次后耐久应为 5")
-		target_chicken.apply_hit(attack_dmg, player.global_position)
+		while not target_chicken.is_dead():
+			target_chicken.apply_hit(attack_dmg, player.global_position)
 		_assert_true(target_chicken.is_dead(), "小鸡耐久归零后应死亡")
 		_assert_eq(stats.get_item_count("chicken_meat"), 1, "击败 Lv2 小鸡后背包鸡肉应 +1")
 		_assert_eq(stats.get_item_count("feather"), 1, "击败 Lv2 小鸡后背包羽毛应 +1")
@@ -396,7 +431,7 @@ func _run_all_tests() -> void:
 	_assert_true(hud.get_resource_summary_text().contains("羽毛 1"), "HUD 资源条未同步羽毛数量")
 	_assert_true(_toast_events.size() >= 4, "采集、吃喝与狩猎应通过 EventBus 触发飘字提示")
 
-	# 13. Slice 2：校验第一人称准星射线瞄准、挥斧命中、冷却限制与 HUD 动态交互提示
+	# 13. Slice 2 回归：校验第一人称准星射线瞄准、挥斧命中、冷却限制与 HUD 动态交互提示
 	if hover_tree != null and is_instance_valid(hover_tree):
 		var tree_pos: Vector3 = hover_tree.global_position
 		player.global_position = Vector3(tree_pos.x, 0.05, tree_pos.z + 1.8)
@@ -412,11 +447,231 @@ func _run_all_tests() -> void:
 		var swung_during_cd: bool = player.try_primary_action()
 		_assert_true(not swung_during_cd, "挥斧冷却期间不应重复触发攻击")
 
+	# ==========================================================================
+	# 14. Slice 3：校验铁矿石阶梯开采限制（生锈手斧不可开采铁矿石）
+	# ==========================================================================
+	_assert_true(sample_iron != null, "未找到可测试的铁矿石节点")
+	if sample_iron != null:
+		_assert_eq(sample_iron.current_durability, 45, "铁矿石初始耐久应为 45")
+		var rusty_mining_tier: int = int(stats.get_equipped_tool_config().get("mining_tier", 0))
+		var rusty_iron_eff: int = int(stats.get_equipped_tool_config().get("iron_efficiency", 0))
+		var hit_with_rusty: bool = sample_iron.apply_hit(rusty_iron_eff, player.global_position, rusty_mining_tier)
+		_assert_true(not hit_with_rusty, "使用生锈手斧敲击铁矿石不应成功")
+		_assert_eq(sample_iron.current_durability, 45, "使用生锈手斧敲击铁矿石不应扣减耐久")
+		_assert_true(
+			hud.get_last_toast_text().contains("石斧"),
+			"生锈手斧敲击铁矿石应弹出需要石斧的提示"
+		)
+
+	# ==========================================================================
+	# 15. Slice 3：校验 Lv0 权限限制、F7 物资发放与 Lv0 -> Lv1 -> Lv2 -> Lv3 热替换升级
+	# ==========================================================================
+	_assert_true(shelter_manager.has_station("upgrade"), "Lv0 应存在室内庇护所升级牌")
+	_assert_true(not shelter_manager.has_station("door"), "Lv0 不应存在可开关木门")
+	_assert_true(not shelter_manager.has_station("workbench"), "Lv0 不应存在基础工作台")
+	_assert_true(not shelter_manager.has_station("campfire"), "Lv0 不应存在简易火堆")
+	_assert_true(not shelter_manager.has_station("storage"), "Lv0 不应存在简易储物箱")
+
+	# 发放两套 F7 测试物资，确保足够覆盖 Lv0->Lv3 升级 + 全装备制作 + 烤肉
+	var wood_before_f7: int = stats.get_item_count("wood")
+	stats.debug_grant_test_supplies()
+	_assert_eq(stats.get_item_count("wood"), wood_before_f7 + 30, "F7 调试应增加 30 木材")
+	_assert_eq(stats.get_item_count("iron_ore"), 15, "F7 调试应增加 15 铁矿石")
+	stats.debug_grant_test_supplies()
+
+	# Lv0 状态下不允许越级制作石斧或烤肉
+	_assert_true(not crafting_system.try_craft_tool("stone_axe"), "Lv0 庇护所不应允许制作石斧")
+	_assert_true(not crafting_system.try_cook_recipe("cooked_rabbit"), "Lv0 庇护所不应允许烤肉")
+
+	# 玩家回到室内执行 Lv0 -> Lv1 升级
+	player.global_position = Vector3(0.0, 0.05, 0.0)
+	var wood_pre_lv1: int = stats.get_item_count("wood")
+	var stone_pre_lv1: int = stats.get_item_count("stone")
+	_assert_true(crafting_system.try_upgrade_shelter(), "材料充足时 Lv0 -> Lv1 升级应成功")
+	_assert_eq(stats.get_item_count("wood"), wood_pre_lv1 - 8, "升至 Lv1 应扣除 8 木材")
+	_assert_eq(stats.get_item_count("stone"), stone_pre_lv1 - 4, "升至 Lv1 应扣除 4 石块")
+	_assert_eq(shelter_manager.get_current_level(), 1, "升级后等级应为 Lv1")
+	_assert_eq(shelter_manager.get_shelter_name(), "普通的小木屋", "Lv1 名称必须为 普通的小木屋")
+	_assert_true(is_equal_approx(shelter_manager.get_interior_size(), 4.0), "Lv1 尺寸应为 4.0m")
+	_assert_eq(shelter_manager.get_defense(), 5, "Lv1 防御应为 5")
+	_assert_eq(shelter_manager.get_max_durability(), 250, "Lv1 耐久上限应为 250")
+	_assert_true(is_equal_approx(shelter_shield.get_shield_radius(), 5.2), "Lv1 保护罩半径应扩展至 5.2m")
+	_assert_true(shelter_manager.has_station("door"), "Lv1 应生成可开关木门")
+	_assert_true(shelter_manager.has_station("workbench"), "Lv1 应解锁并生成基础工作台")
+	_assert_true(not shelter_manager.has_station("campfire"), "Lv1 不应提前生成简易火堆")
+	_assert_true(not shelter_manager.has_station("storage"), "Lv1 不应提前生成简易储物箱")
+	_assert_eq(hud.get_shelter_label_text(), "庇护所：Lv1 普通的小木屋", "Lv1 HUD 庇护所名称未刷新")
+	_assert_eq(hud.get_shelter_stats_text(), "耐久：250/250  |  防御：5", "Lv1 HUD 防御耐久未刷新")
+
+	# 校验 Lv1 木门可开关交互
+	var door_node: Node3D = shelter_manager.get_station_node("door")
+	_assert_true(door_node != null, "未能获取 Lv1 木门节点")
+	if door_node != null:
+		_assert_true(not door_node.is_door_open, "木门初始应处于关闭状态")
+		door_node.interact(player)
+		_assert_true(door_node.is_door_open, "交互后木门应切换为开启状态")
+		door_node.interact(player)
+		_assert_true(not door_node.is_door_open, "再次交互后木门应关闭")
+
+	# ==========================================================================
+	# 16. Slice 3：校验 Lv1 工作台制作（石斧/木矛/火把）、防重复制作、切换装备与开采铁矿石
+	# ==========================================================================
+	var wood_pre_sa: int = stats.get_item_count("wood")
+	var stone_pre_sa: int = stats.get_item_count("stone")
+	_assert_true(crafting_system.try_craft_tool("stone_axe", true), "Lv1 应可制作石斧")
+	_assert_eq(stats.get_item_count("wood"), wood_pre_sa - 4, "制作石斧应扣除 4 木材")
+	_assert_eq(stats.get_item_count("stone"), stone_pre_sa - 3, "制作石斧应扣除 3 石块")
+	_assert_eq(stats.get_equipped_tool_id(), "stone_axe", "制作石斧后应自动装备石斧")
+	_assert_eq(player.get_active_tool_mesh_name(), "StoneAxeMesh", "装备石斧后第一人称灰盒应切换为 StoneAxeMesh")
+	_assert_true(is_equal_approx(interact_ray.target_position.z, -3.2), "装备石斧后射程应更新为 3.2m")
+
+	# 已拥有装备不可重复浪费材料打造
+	var wood_dup_check: int = stats.get_item_count("wood")
+	_assert_true(not crafting_system.try_craft_tool("stone_axe"), "已拥有的石斧不应允许重复制作")
+	_assert_eq(stats.get_item_count("wood"), wood_dup_check, "重复制作被拒时不应扣除材料")
+
+	# 使用石斧开采铁矿石并入包
+	if sample_iron != null and is_instance_valid(sample_iron):
+		var iron_before_mine: int = stats.get_item_count("iron_ore")
+		var sa_cfg: Dictionary = stats.get_equipped_tool_config()
+		var sa_tier: int = int(sa_cfg.get("mining_tier", 1))
+		var sa_eff: int = int(sa_cfg.get("iron_efficiency", 12))
+		while not sample_iron.is_depleted():
+			_assert_true(sample_iron.apply_hit(sa_eff, player.global_position, sa_tier), "石斧应能正常开采铁矿石")
+		_assert_eq(stats.get_item_count("iron_ore"), iron_before_mine + 2, "采完铁矿石后背包铁矿石应 +2")
+		await process_frame
+		_assert_true(not is_instance_valid(sample_iron), "铁矿石采空后应从场景移除")
+
+	# Lv1 制作木矛与火把，验证射程 4.0m 与火把无阴影暖光
+	_assert_true(crafting_system.try_craft_tool("wooden_spear", true), "Lv1 应可制作木矛")
+	_assert_eq(player.get_active_tool_mesh_name(), "WoodenSpearMesh", "装备木矛后手持模型应为 WoodenSpearMesh")
+	_assert_true(is_equal_approx(interact_ray.target_position.z, -4.0), "木矛射程应为 4.0m")
+
+	_assert_true(crafting_system.try_craft_tool("torch", true), "Lv1 应可制作火把")
+	_assert_eq(player.get_active_tool_mesh_name(), "TorchMesh", "装备火把后手持模型应为 TorchMesh")
+	var torch_light: OmniLight3D = player.get_torch_light()
+	_assert_true(torch_light != null and torch_light.visible, "装备火把后暖色 OmniLight3D 应点亮")
+	if torch_light != null:
+		_assert_true(not torch_light.shadow_enabled, "火把 OmniLight3D 必须关闭阴影以保护 4GB 显存帧率")
+
+	# Lv1 不可越级制作 Lv3 铁斧/铁制短刀
+	_assert_true(not crafting_system.try_craft_tool("iron_axe"), "Lv1 不应允许越级制作铁斧")
+	_assert_true(not crafting_system.try_craft_tool("iron_dagger"), "Lv1 不应允许越级制作铁制短刀")
+
+	# ==========================================================================
+	# 17. Slice 3：校验 Lv1 -> Lv2 升级、简易火堆烤肉与食用烤肉回复饥饿+生命
+	# ==========================================================================
+	var wood_pre_lv2: int = stats.get_item_count("wood")
+	var stone_pre_lv2: int = stats.get_item_count("stone")
+	var fur_pre_lv2: int = stats.get_item_count("fur")
+	_assert_true(crafting_system.try_upgrade_shelter(), "Lv1 -> Lv2 升级应成功")
+	_assert_eq(stats.get_item_count("wood"), wood_pre_lv2 - 14, "升至 Lv2 应扣除 14 木材")
+	_assert_eq(stats.get_item_count("stone"), stone_pre_lv2 - 10, "升至 Lv2 应扣除 10 石块")
+	_assert_eq(stats.get_item_count("fur"), fur_pre_lv2 - 2, "升至 Lv2 应扣除 2 毛皮")
+	_assert_eq(shelter_manager.get_current_level(), 2, "升级后等级应为 Lv2")
+	_assert_eq(shelter_manager.get_shelter_name(), "坚固的小木屋", "Lv2 名称必须为 坚固的小木屋")
+	_assert_true(is_equal_approx(shelter_manager.get_interior_size(), 5.0), "Lv2 尺寸应为 5.0m")
+	_assert_eq(shelter_manager.get_defense(), 12, "Lv2 防御应为 12")
+	_assert_eq(shelter_manager.get_max_durability(), 500, "Lv2 耐久上限应为 500")
+	_assert_true(is_equal_approx(shelter_shield.get_shield_radius(), 6.0), "Lv2 保护罩半径应扩展至 6.0m")
+	_assert_true(shelter_manager.has_station("campfire"), "Lv2 应解锁并生成简易火堆")
+	_assert_true(not shelter_manager.has_station("storage"), "Lv2 不应提前生成简易储物箱")
+	var campfire_light: OmniLight3D = shelter_manager.get_campfire_light()
+	_assert_true(campfire_light != null, "Lv2 简易火堆应带有暖色点光源")
+	if campfire_light != null:
+		_assert_true(not campfire_light.shadow_enabled, "简易火堆 OmniLight3D 必须关闭阴影以保护 4GB 显存帧率")
+
+	# 烤制烤兔肉与烤鸡肉
+	var rm_pre: int = stats.get_item_count("rabbit_meat")
+	var cm_pre: int = stats.get_item_count("chicken_meat")
+	var w_pre_cook: int = stats.get_item_count("wood")
+	_assert_true(crafting_system.try_cook_recipe("cooked_rabbit"), "Lv2 火堆应可烤制烤兔肉")
+	_assert_true(crafting_system.try_cook_recipe("cooked_chicken"), "Lv2 火堆应可烤制烤鸡肉")
+	_assert_eq(stats.get_item_count("rabbit_meat"), rm_pre - 1, "烤兔肉应消耗 1 兔肉")
+	_assert_eq(stats.get_item_count("chicken_meat"), cm_pre - 1, "烤鸡肉应消耗 1 鸡肉")
+	_assert_eq(stats.get_item_count("wood"), w_pre_cook - 2, "两次烤肉应共消耗 2 木材")
+	_assert_eq(stats.get_item_count("cooked_rabbit"), 1, "应产出 1 份烤兔肉")
+	_assert_eq(stats.get_item_count("cooked_chicken"), 1, "应产出 1 份烤鸡肉")
+	_assert_eq(hud.get_cooked_meat_slot_text(), "[3] 烤肉 x2", "HUD 烤肉快捷栏应显示 x2")
+
+	# 食用烤兔肉（饥饿 +55、生命 +10）与烤鸡肉（饥饿 +60、生命 +12）
+	stats.hunger = 30.0
+	stats.health = 75.0
+	_assert_true(stats.consume_cooked_meat("cooked_rabbit"), "食用烤兔肉应成功")
+	_assert_eq(stats.get_item_count("cooked_rabbit"), 0, "食用后烤兔肉应减 1")
+	_assert_true(is_equal_approx(stats.get_hunger(), 85.0), "食用烤兔肉饥饿应回复 +55（30 -> 85）")
+	_assert_true(is_equal_approx(stats.get_health(), 85.0), "食用烤兔肉生命应回复 +10（75 -> 85）")
+
+	stats.hunger = 30.0
+	stats.health = 80.0
+	_assert_true(stats.consume_cooked_meat("cooked_chicken"), "食用烤鸡肉应成功")
+	_assert_eq(stats.get_item_count("cooked_chicken"), 0, "食用后烤鸡肉应减 1")
+	_assert_true(is_equal_approx(stats.get_hunger(), 90.0), "食用烤鸡肉饥饿应回复 +60（30 -> 90）")
+	_assert_true(is_equal_approx(stats.get_health(), 92.0), "食用烤鸡肉生命应回复 +12（80 -> 92）")
+
+	# ==========================================================================
+	# 18. Slice 3：校验 Lv2 -> Lv3 升级（普通的石屋）、防卡墙、简易储物箱、铁斧与铁制短刀及模态面板
+	# ==========================================================================
+	# 刻意把玩家放在即将生成储物箱的东南角，验证热替换后防卡墙保护
+	player.global_position = Vector3(2.35, 0.05, 2.35)
+	var wood_pre_lv3: int = stats.get_item_count("wood")
+	var stone_pre_lv3: int = stats.get_item_count("stone")
+	var iron_pre_lv3: int = stats.get_item_count("iron_ore")
+	_assert_true(crafting_system.try_upgrade_shelter(), "Lv2 -> Lv3 升级应成功")
+	_assert_eq(stats.get_item_count("wood"), wood_pre_lv3 - 12, "升至 Lv3 应扣除 12 木材")
+	_assert_eq(stats.get_item_count("stone"), stone_pre_lv3 - 18, "升至 Lv3 应扣除 18 石块")
+	_assert_eq(stats.get_item_count("iron_ore"), iron_pre_lv3 - 6, "升至 Lv3 应扣除 6 铁矿石")
+	_assert_eq(shelter_manager.get_current_level(), 3, "升级后等级应为 Lv3")
+	_assert_eq(shelter_manager.get_shelter_name(), "普通的石屋", "Lv3 名称必须为 普通的石屋")
+	_assert_true(is_equal_approx(shelter_manager.get_interior_size(), 6.0), "Lv3 尺寸应为 6.0m")
+	_assert_eq(shelter_manager.get_defense(), 22, "Lv3 防御应为 22")
+	_assert_eq(shelter_manager.get_max_durability(), 900, "Lv3 耐久上限应为 900")
+	_assert_true(is_equal_approx(shelter_shield.get_shield_radius(), 6.8), "Lv3 保护罩半径应扩展至 6.8m")
+	_assert_true(shelter_manager.has_station("storage"), "Lv3 应解锁并生成简易储物箱")
+	_assert_true(
+		absf(player.global_position.x) < 2.6 and absf(player.global_position.z) < 2.6,
+		"热替换升级后玩家应处于新石屋安全空位不被卡墙"
+	)
+	_assert_eq(hud.get_shelter_label_text(), "庇护所：Lv3 普通的石屋", "Lv3 HUD 庇护所名称未刷新")
+	_assert_eq(hud.get_shelter_stats_text(), "耐久：900/900  |  防御：22", "Lv3 HUD 防御耐久未刷新")
+	_assert_true(not crafting_system.try_upgrade_shelter(), "已达 Lv3 时不应继续升级")
+
+	# Lv3 制作铁斧与铁制短刀
+	var w_pre_ia: int = stats.get_item_count("wood")
+	var io_pre_ia: int = stats.get_item_count("iron_ore")
+	_assert_true(crafting_system.try_craft_tool("iron_axe", true), "Lv3 应可制作铁斧")
+	_assert_eq(stats.get_item_count("wood"), w_pre_ia - 4, "制作铁斧应扣除 4 木材")
+	_assert_eq(stats.get_item_count("iron_ore"), io_pre_ia - 4, "制作铁斧应扣除 4 铁矿石")
+	_assert_eq(player.get_active_tool_mesh_name(), "IronAxeMesh", "装备铁斧后手持模型应为 IronAxeMesh")
+	_assert_true(is_equal_approx(interact_ray.target_position.z, -3.4), "铁斧射程应为 3.4m")
+
+	var w_pre_id: int = stats.get_item_count("wood")
+	var io_pre_id: int = stats.get_item_count("iron_ore")
+	var f_pre_id: int = stats.get_item_count("fur")
+	_assert_true(crafting_system.try_craft_tool("iron_dagger", true), "Lv3 应可制作铁制短刀")
+	_assert_eq(stats.get_item_count("wood"), w_pre_id - 2, "制作铁制短刀应扣除 2 木材")
+	_assert_eq(stats.get_item_count("iron_ore"), io_pre_id - 4, "制作铁制短刀应扣除 4 铁矿石")
+	_assert_eq(stats.get_item_count("fur"), f_pre_id - 1, "制作铁制短刀应扣除 1 毛皮")
+	_assert_eq(player.get_active_tool_mesh_name(), "IronDaggerMesh", "装备铁制短刀后手持模型应为 IronDaggerMesh")
+
+	# 验证装备循环切换与模态面板暂停控制联动
+	var before_cycle: String = stats.get_equipped_tool_id()
+	var after_cycle: String = stats.cycle_equipped_tool(1)
+	_assert_true(after_cycle != before_cycle, "拥有多件装备时循环切换应切换到下一件装备")
+	_assert_true(hud.get_tool_slot_text().contains(stats.get_equipped_tool_name()), "HUD 手持装备栏未同步更新")
+
+	for modal_name: String in ["upgrade", "workbench", "campfire", "storage"]:
+		hud.open_modal(modal_name)
+		_assert_true(hud.is_modal_open() and hud.get_active_modal_type() == modal_name, "应成功打开 %s 模态面板" % modal_name)
+		_assert_true(player.is_modal_open(), "模态面板 %s 打开时玩家控制器应进入暂停视角状态" % modal_name)
+	hud.close_modal()
+	_assert_true(not hud.is_modal_open() and not player.is_modal_open(), "关闭模态面板后玩家应恢复操作状态")
+
 	if _failed:
-		print("=== Slice 1 + Slice 2 Headless Smoke Test FAILED ===")
+		print("=== Slice 1 + Slice 2 + Slice 3 Headless Smoke Test FAILED ===")
 		quit(1)
 	else:
-		print("=== Slice 1 + Slice 2 Headless Smoke Test PASSED (All assertions succeeded) ===")
+		print("=== Slice 1 + Slice 2 + Slice 3 Headless Smoke Test PASSED (All assertions succeeded) ===")
 		quit(0)
 
 

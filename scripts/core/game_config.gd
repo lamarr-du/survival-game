@@ -37,12 +37,16 @@ const WORLD_TREE_MIN_DIST: float = 9.0
 const WORLD_TREE_MAX_DIST: float = 34.0
 const WORLD_TREE_MIN_SPACING: float = 4.5
 const WORLD_ROCK_COUNT: int = 12
-const WORLD_ROCK_MIN_DIST: float = 7.0
+const WORLD_ROCK_MIN_DIST: float = 8.2
 const WORLD_ROCK_MAX_DIST: float = 30.0
 const WORLD_ROCK_MIN_SPACING: float = 3.5
+const WORLD_IRON_ORE_COUNT: int = 7
+const WORLD_IRON_MIN_DIST: float = 14.0
+const WORLD_IRON_MAX_DIST: float = 33.0
+const WORLD_IRON_MIN_SPACING: float = 5.0
 const WORLD_LAYOUT_SEED: int = 9527
 
-# --- Slice 2 生理数值与消耗品配置 ---
+# --- Slice 2/3 生理数值与消耗品配置 ---
 const MAX_HEALTH: float = 100.0
 const MAX_HUNGER: float = 100.0
 const MAX_THIRST: float = 100.0
@@ -53,20 +57,36 @@ const STARVATION_HP_LOSS_PER_SEC: float = 1.5
 const DEHYDRATION_HP_LOSS_PER_SEC: float = 2.0
 const WATER_THIRST_RESTORE: float = 35.0
 const BREAD_HUNGER_RESTORE: float = 35.0
+const COOKED_RABBIT_HUNGER_RESTORE: float = 55.0
+const COOKED_RABBIT_HEALTH_RESTORE: float = 10.0
+const COOKED_CHICKEN_HUNGER_RESTORE: float = 60.0
+const COOKED_CHICKEN_HEALTH_RESTORE: float = 12.0
 const DEBUG_DRAIN_AMOUNT: float = 30.0
 const DEBUG_REFILL_SUPPLIES_COUNT: int = 1
+const DEBUG_GRANT_SUPPLIES: Dictionary = {
+	"wood": 30,
+	"stone": 30,
+	"iron_ore": 15,
+	"rabbit_meat": 3,
+	"chicken_meat": 3,
+	"fur": 5,
+	"feather": 5,
+}
 
-# --- Slice 2 初始背包与物品命名 ---
+# --- Slice 2/3 初始背包与物品命名 ---
 const DEFAULT_EQUIPPED_TOOL: String = "rusty_hatchet"
 const INITIAL_INVENTORY: Dictionary = {
 	"water": 3,
 	"bread": 3,
 	"wood": 0,
 	"stone": 0,
+	"iron_ore": 0,
 	"rabbit_meat": 0,
 	"chicken_meat": 0,
 	"fur": 0,
 	"feather": 0,
+	"cooked_rabbit": 0,
+	"cooked_chicken": 0,
 }
 
 const ITEM_NAMES: Dictionary = {
@@ -74,13 +94,16 @@ const ITEM_NAMES: Dictionary = {
 	"bread": "面包",
 	"wood": "木材",
 	"stone": "石块",
+	"iron_ore": "铁矿石",
 	"rabbit_meat": "兔肉",
 	"chicken_meat": "鸡肉",
 	"fur": "毛皮",
 	"feather": "羽毛",
+	"cooked_rabbit": "烤兔肉",
+	"cooked_chicken": "烤鸡肉",
 }
 
-# --- Slice 2 可采集节点配置 ---
+# --- Slice 2/3 可采集节点配置 ---
 const GATHERABLES: Dictionary = {
 	"tree": {
 		"id": "tree",
@@ -89,6 +112,8 @@ const GATHERABLES: Dictionary = {
 		"max_durability": 30,
 		"drop_item": "wood",
 		"drop_amount": 3,
+		"required_tool_tier": 0,
+		"tier_hint": "",
 	},
 	"rock": {
 		"id": "rock",
@@ -97,18 +122,31 @@ const GATHERABLES: Dictionary = {
 		"max_durability": 30,
 		"drop_item": "stone",
 		"drop_amount": 2,
+		"required_tool_tier": 0,
+		"tier_hint": "",
+	},
+	"iron_ore": {
+		"id": "iron_ore",
+		"name": "铁矿石",
+		"action_verb": "开采",
+		"max_durability": 45,
+		"drop_item": "iron_ore",
+		"drop_amount": 2,
+		"required_tool_tier": 1,
+		"tier_hint": "需要石斧或更高级工具才能开采铁矿石",
 	},
 }
 
 # --- Slice 2 白天生物生态生成与边界配置 ---
 const WORLD_RABBIT_COUNT: int = 5
 const WORLD_CHICKEN_COUNT: int = 5
-const ANIMAL_MIN_DIST_FROM_CENTER: float = 6.2
+const ANIMAL_MIN_DIST_FROM_CENTER: float = 7.8
 const ANIMAL_MAX_DIST_FROM_CENTER: float = 34.0
-const ANIMAL_SPAWN_MIN_DIST: float = 8.5
+const ANIMAL_SPAWN_MIN_DIST: float = 9.0
 const ANIMAL_SPAWN_MAX_DIST: float = 25.0
 
 # --- 庇护所平缓成长线配置（Lv0 ~ Lv3 基准，Lv4+ 留给无尽模式扩展） ---
+const MAX_SHELTER_LEVEL: int = 3
 const SHELTER_LEVELS: Dictionary = {
 	0: {
 		"level": 0,
@@ -120,7 +158,9 @@ const SHELTER_LEVELS: Dictionary = {
 		"door_height": 2.05,
 		"max_durability": 100,
 		"defense": 0,
-		"unlock_feature": "初始物资占位",
+		"shield_radius": 4.5,
+		"upgrade_cost": {},
+		"unlock_feature": "初始破旧避风木屋（无功能台）",
 	},
 	1: {
 		"level": 1,
@@ -130,33 +170,39 @@ const SHELTER_LEVELS: Dictionary = {
 		"wall_thickness": 0.18,
 		"door_width": 1.25,
 		"door_height": 2.1,
-		"max_durability": 180,
-		"defense": 4,
-		"unlock_feature": "基础工作台",
+		"max_durability": 250,
+		"defense": 5,
+		"shield_radius": 5.2,
+		"upgrade_cost": {"wood": 8, "stone": 4},
+		"unlock_feature": "完整木墙 + 可开关木门 + 解锁基础工作台",
 	},
 	2: {
 		"level": 2,
 		"name": "坚固的小木屋",
 		"interior_size": 5.0,
-		"wall_height": 2.7,
+		"wall_height": 2.75,
 		"wall_thickness": 0.22,
 		"door_width": 1.3,
 		"door_height": 2.1,
-		"max_durability": 300,
-		"defense": 10,
-		"unlock_feature": "简易火堆",
+		"max_durability": 500,
+		"defense": 12,
+		"shield_radius": 6.0,
+		"upgrade_cost": {"wood": 14, "stone": 10, "fur": 2},
+		"unlock_feature": "原木加固墙体 + 解锁简易火堆（烤肉）",
 	},
 	3: {
 		"level": 3,
 		"name": "普通的石屋",
 		"interior_size": 6.0,
-		"wall_height": 2.9,
+		"wall_height": 2.95,
 		"wall_thickness": 0.26,
 		"door_width": 1.35,
 		"door_height": 2.15,
-		"max_durability": 500,
-		"defense": 18,
-		"unlock_feature": "简易储物与进阶工具制作",
+		"max_durability": 900,
+		"defense": 22,
+		"shield_radius": 6.8,
+		"upgrade_cost": {"wood": 12, "stone": 18, "iron_ore": 6},
+		"unlock_feature": "石砌墙体 + 解锁简易储物箱与铁器进阶制作",
 	},
 }
 
@@ -220,22 +266,161 @@ const NIGHT_MONSTERS: Dictionary = {
 	},
 }
 
-# --- 工具与简易武器线（Slice 2 启用生锈手斧，其余留待 Slice 3 工作台解锁） ---
+# --- 工具与简易武器线（Slice 3 完整启用，平缓梯队） ---
+const WORKBENCH_RECIPES_ORDER: Array[String] = [
+	"stone_axe",
+	"wooden_spear",
+	"torch",
+	"iron_axe",
+	"iron_dagger",
+]
+
 const TOOLS: Dictionary = {
 	"rusty_hatchet": {
 		"id": "rusty_hatchet",
 		"name": "生锈手斧",
 		"tier": 0,
+		"mining_tier": 0,
 		"category": "gather",
+		"unlock_shelter_level": 0,
+		"craftable": false,
+		"recipe": {},
 		"range": 3.0,
 		"cooldown": 0.45,
 		"gather_damage": 10,
-		"attack_damage": 10,
+		"wood_efficiency": 10,
+		"stone_efficiency": 10,
+		"iron_efficiency": 0,
+		"attack_damage": 8,
+		"emits_light": false,
+		"desc": "开局自带：伐木/采石 10 | 不可采铁 | 伤害 8",
 	},
-	"stone_axe": {"id": "stone_axe", "name": "石斧", "tier": 1, "category": "gather"},
-	"iron_axe": {"id": "iron_axe", "name": "铁斧", "tier": 3, "category": "gather"},
-	"torch": {"id": "torch", "name": "火把", "tier": 1, "category": "light"},
-	"wooden_spear": {"id": "wooden_spear", "name": "简易木矛", "tier": 1, "category": "weapon"},
+	"stone_axe": {
+		"id": "stone_axe",
+		"name": "石斧",
+		"tier": 1,
+		"mining_tier": 1,
+		"category": "gather",
+		"unlock_shelter_level": 1,
+		"craftable": true,
+		"recipe": {"wood": 4, "stone": 3},
+		"range": 3.2,
+		"cooldown": 0.42,
+		"gather_damage": 18,
+		"wood_efficiency": 18,
+		"stone_efficiency": 18,
+		"iron_efficiency": 12,
+		"attack_damage": 12,
+		"emits_light": false,
+		"desc": "伐木/采石 18 | 可采铁矿 12 | 动物伤害 12 | 射程 3.2m",
+	},
+	"wooden_spear": {
+		"id": "wooden_spear",
+		"name": "木矛",
+		"tier": 1,
+		"mining_tier": 0,
+		"category": "weapon",
+		"unlock_shelter_level": 1,
+		"craftable": true,
+		"recipe": {"wood": 5, "stone": 1},
+		"range": 4.0,
+		"cooldown": 0.40,
+		"gather_damage": 6,
+		"wood_efficiency": 6,
+		"stone_efficiency": 4,
+		"iron_efficiency": 0,
+		"attack_damage": 16,
+		"emits_light": false,
+		"desc": "长距防身/狩猎 | 动物伤害 16 | 射程 4.0m | 冷却 0.40s",
+	},
+	"torch": {
+		"id": "torch",
+		"name": "火把",
+		"tier": 1,
+		"mining_tier": 0,
+		"category": "light",
+		"unlock_shelter_level": 1,
+		"craftable": true,
+		"recipe": {"wood": 3, "fur": 1},
+		"range": 3.0,
+		"cooldown": 0.45,
+		"gather_damage": 5,
+		"wood_efficiency": 5,
+		"stone_efficiency": 4,
+		"iron_efficiency": 0,
+		"attack_damage": 8,
+		"emits_light": true,
+		"desc": "手持暖色照明光 | 挥击伤害 8 | 射程 3.0m",
+	},
+	"iron_axe": {
+		"id": "iron_axe",
+		"name": "铁斧",
+		"tier": 2,
+		"mining_tier": 2,
+		"category": "gather",
+		"unlock_shelter_level": 3,
+		"craftable": true,
+		"recipe": {"wood": 4, "iron_ore": 4},
+		"range": 3.4,
+		"cooldown": 0.38,
+		"gather_damage": 30,
+		"wood_efficiency": 30,
+		"stone_efficiency": 30,
+		"iron_efficiency": 25,
+		"attack_damage": 16,
+		"emits_light": false,
+		"desc": "伐木/采石 30 | 采铁 25 | 动物伤害 16 | 射程 3.4m",
+	},
+	"iron_dagger": {
+		"id": "iron_dagger",
+		"name": "铁制短刀",
+		"tier": 2,
+		"mining_tier": 0,
+		"category": "weapon",
+		"unlock_shelter_level": 3,
+		"craftable": true,
+		"recipe": {"wood": 2, "iron_ore": 4, "fur": 1},
+		"range": 3.2,
+		"cooldown": 0.32,
+		"gather_damage": 6,
+		"wood_efficiency": 6,
+		"stone_efficiency": 4,
+		"iron_efficiency": 0,
+		"attack_damage": 26,
+		"emits_light": false,
+		"desc": "高攻速近战防身 | 伤害 26 | 射程 3.2m | 冷却 0.32s",
+	},
+}
+
+# --- Slice 3 简易火堆烤肉配方（Lv2 坚固的小木屋解锁） ---
+const COOKING_RECIPES_ORDER: Array[String] = [
+	"cooked_rabbit",
+	"cooked_chicken",
+]
+
+const COOKING_RECIPES: Dictionary = {
+	"cooked_rabbit": {
+		"id": "cooked_rabbit",
+		"name": "烤兔肉",
+		"output_item": "cooked_rabbit",
+		"output_amount": 1,
+		"unlock_shelter_level": 2,
+		"cost": {"rabbit_meat": 1, "wood": 1},
+		"hunger_restore": COOKED_RABBIT_HUNGER_RESTORE,
+		"health_restore": COOKED_RABBIT_HEALTH_RESTORE,
+		"desc": "食用回复 饥饿 +55、生命 +10",
+	},
+	"cooked_chicken": {
+		"id": "cooked_chicken",
+		"name": "烤鸡肉",
+		"output_item": "cooked_chicken",
+		"output_amount": 1,
+		"unlock_shelter_level": 2,
+		"cost": {"chicken_meat": 1, "wood": 1},
+		"hunger_restore": COOKED_CHICKEN_HUNGER_RESTORE,
+		"health_restore": COOKED_CHICKEN_HEALTH_RESTORE,
+		"desc": "食用回复 饥饿 +60、生命 +12",
+	},
 }
 
 
@@ -263,5 +448,19 @@ static func get_day_animal_config(level: int) -> Dictionary:
 	return DAY_ANIMALS[1]
 
 
+static func get_cooking_recipe(recipe_id: String) -> Dictionary:
+	if COOKING_RECIPES.has(recipe_id):
+		return COOKING_RECIPES[recipe_id]
+	return {}
+
+
 static func get_item_name(item_id: String) -> String:
 	return String(ITEM_NAMES.get(item_id, item_id))
+
+
+static func format_cost_text(cost: Dictionary) -> String:
+	var parts: Array[String] = []
+	for key: Variant in cost.keys():
+		var item_id: String = String(key)
+		parts.append("%s %d" % [get_item_name(item_id), int(cost[key])])
+	return " + ".join(parts)
