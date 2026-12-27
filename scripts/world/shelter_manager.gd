@@ -96,7 +96,7 @@ func _init_shared_materials() -> void:
 
 
 func build_shelter(level: int = 0, player: Node3D = null, emit_upgrade_signal: bool = false) -> void:
-	var was_inside := player != null and can_reach_upgrade_board(player)
+	var was_inside := player != null and can_use_indoor_station(player)
 
 	if _structure_root != null:
 		remove_child(_structure_root)
@@ -133,7 +133,7 @@ func build_shelter(level: int = 0, player: Node3D = null, emit_upgrade_signal: b
 		EventBus.shelter_upgraded.emit(current_level, get_shelter_status())
 
 
-func can_reach_upgrade_board(player: Node3D) -> bool:
+func can_use_indoor_station(player: Node3D) -> bool:
 	if player == null:
 		return false
 	var p := to_local(player.global_position)
@@ -146,7 +146,7 @@ func can_reach_upgrade_board(player: Node3D) -> bool:
 
 func upgrade_to_level(new_level: int, player: Node3D = null) -> bool:
 	var clamped: int = clampi(new_level, 0, Config.MAX_SHELTER_LEVEL)
-	if clamped <= current_level or (player != null and not can_reach_upgrade_board(player)):
+	if clamped <= current_level or (player != null and not can_use_indoor_station(player)):
 		return false
 	build_shelter(clamped, player, true)
 	return true
@@ -221,7 +221,7 @@ func _build_shell(cfg: Dictionary, tier: int) -> void:
 
 func _build_upgrade_board(half_in: float) -> void:
 	var board := InteractableScript.new()
-	board.access_check = can_reach_upgrade_board
+	board.access_check = can_use_indoor_station
 	board.name = "ShelterUpgradeBoard"
 	var label_name: String = "庇护所升级牌" if current_level < Config.MAX_SHELTER_LEVEL else "庇护所信息牌"
 	var verb: String = "升级" if current_level < Config.MAX_SHELTER_LEVEL else "查看"
@@ -278,7 +278,8 @@ func _build_operable_door(door_width: float, door_height: float, wall_center_off
 
 
 func _build_workbench(half_in: float, tier: int) -> void:
-	var bench: StaticBody3D = InteractableScript.new()
+	var bench := InteractableScript.new()
+	bench.access_check = can_use_indoor_station
 	bench.name = "BasicWorkbench"
 	bench.configure_station("workbench", "基础工作台", "使用", true)
 
@@ -347,7 +348,8 @@ func _build_campfire(half_in: float) -> void:
 
 
 func _build_storage_chest(half_in: float) -> void:
-	var chest: StaticBody3D = InteractableScript.new()
+	var chest := InteractableScript.new()
+	chest.access_check = can_use_indoor_station
 	chest.name = "SimpleStorageChest"
 	chest.configure_station("storage", "简易储物箱", "查看", true)
 

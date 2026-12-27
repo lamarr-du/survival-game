@@ -128,6 +128,16 @@ const INITIAL_INVENTORY: Dictionary = {
 	"cooked_chicken": 0,
 }
 
+# 制作后直接装配，剩余耐用次数与物资一同保存。
+const FIELD_KITS := {
+	"padding": {"name": "羽绒护垫", "cost": {"fur": 2, "feather": 4},
+		"uses": 10, "power": 2, "tool": "", "effect": "被野狗咬中时减伤"},
+	"spear_tip": {"name": "兽牙矛尖", "cost": {"fang": 3, "wood": 1},
+		"uses": 20, "power": 4, "tool": "wooden_spear", "effect": "木矛对野狗伤害增加"},
+	"dagger_edge": {"name": "头领牙刃", "cost": {"boss_fang": 1, "iron_ore": 1},
+		"uses": 40, "power": 6, "tool": "iron_dagger", "effect": "铁制短刀对野狗伤害增加"},
+}
+
 const ITEM_NAMES: Dictionary = {
 	"water": "矿泉水",
 	"bread": "面包",

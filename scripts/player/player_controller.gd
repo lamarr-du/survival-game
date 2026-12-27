@@ -262,7 +262,8 @@ func apply_monster_damage(raw_dmg: int, attacker_name: String = "") -> void:
 	_trigger_camera_shake(0.24, 0.048)
 	if _survival_stats != null:
 		EventBus.sound_requested.emit("bite")
-		_survival_stats.apply_damage(float(raw_dmg), attacker_name)
+		var damage := maxi(1, raw_dmg - _survival_stats.use_kit("padding"))
+		_survival_stats.apply_damage(float(damage), attacker_name)
 
 
 func _trigger_camera_shake(duration: float, intensity: float) -> void:
@@ -552,7 +553,11 @@ func try_primary_action() -> bool:
 						impact_kind = "repel"
 						collider.apply_hit(atk_dmg, global_position, Config.TORCH_KNOCKBACK_STRENGTH, Config.TORCH_STUN_DURATION)
 					else:
-						collider.apply_hit(atk_dmg, global_position, 0.0, 0.0)
+						var kit_id := _survival_stats.active_weapon_kit()
+						if not kit_id.is_empty():
+							atk_dmg += int(Config.FIELD_KITS[kit_id].power)
+						if collider.apply_hit(atk_dmg, global_position, 0.0, 0.0) and not kit_id.is_empty():
+							_survival_stats.use_kit(kit_id)
 				elif kind == "animal":
 					var atk_dmg: int = int(tool_cfg.get("attack_damage", 8))
 					collider.apply_hit(atk_dmg, global_position)
@@ -722,8 +727,8 @@ func _update_hover_target(force: bool) -> void:
 					var within_limit: bool = true
 					if (kind == "station" or kind == "door" or kind == "repair_pillar") and _camera != null:
 						within_limit = _camera.global_position.distance_to(_interact_ray.get_collision_point()) <= MAX_STATION_INTERACT_DIST
-					if raw_info.get("station_type") == "upgrade":
-						within_limit = within_limit and _shelter_manager != null and _shelter_manager.can_reach_upgrade_board(self)
+					if raw_info.get("station_type") in ["upgrade", "workbench", "storage"]:
+						within_limit = within_limit and _shelter_manager != null and _shelter_manager.can_use_indoor_station(self)
 					if within_limit:
 						matched_interact_ray = true
 						if kind == "repair_pillar":

@@ -84,7 +84,7 @@ func get_interact_info() -> Dictionary:
 
 func interact(interactor: Node = null) -> bool:
 	if access_check.is_valid() and not access_check.call(interactor):
-		EventBus.toast_requested.emit("请进屋后使用升级牌", "warn")
+		EventBus.toast_requested.emit("请进屋后再操作", "warn")
 		return false
 	if interact_type == "door":
 		toggle_door()

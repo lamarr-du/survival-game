@@ -37,6 +37,7 @@ static func capture(game: Node) -> Dictionary:
 	var player: CharacterBody3D = game.player
 	var data := {
 		"version": VERSION, "map_size": Config.WORLD_GROUND_SIZE, "clock": _fields(game.day_night_cycle, CLOCK),
+		"stored_tools": game.survival_stats.stored_tools,
 		"stats": _fields(game.survival_stats, STATS), "chat": _fields(game.chat_channel, CHAT),
 		"world": _fields(w, WORLD), "level": cabin.current_level, "hp": cabin.current_durability,
 		"door": door != null and door.is_door_open, "position": player.position,
@@ -68,6 +69,7 @@ static func restore(game: Node, data: Dictionary) -> void:
 	# 在首次 UI 同步前恢复，不发送 day_started / phase_changed，避免再生和重复刷怪。
 	_apply(game.day_night_cycle, CLOCK, data.clock)
 	_apply(game.survival_stats, STATS, data.stats)
+	game.survival_stats.stored_tools.assign(data.get("stored_tools", []))
 	_apply(game.chat_channel, CHAT, data.chat)
 	game.chat_channel._is_initialized = true
 	var cabin: Node = game.shelter_manager
