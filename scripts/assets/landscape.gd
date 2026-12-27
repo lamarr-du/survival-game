@@ -6,6 +6,9 @@ const Config = preload("res://scripts/core/game_config.gd")
 const GROUND = preload("res://scripts/assets/meadow.gdshader")
 const WIND = preload("res://scripts/assets/breeze.gdshader")
 const EXTENT := int(Config.WORLD_GROUND_SIZE / 2.0)
+const SPRING_CENTER := Vector2(1.6, -7.2)
+const SPRING_CLEAR_RADIUS := 1.5
+const UNDERSTORY_GRID := 4
 static var heights := PackedFloat32Array()
 
 static func altitude(x: float, z: float) -> float:
@@ -167,15 +170,20 @@ static func dress(parent: Node3D) -> void:
 	G.shader_material("breeze", WIND)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 78453
+	var span: float = float(EXTENT * 2)
+	var cell_count := UNDERSTORY_GRID * UNDERSTORY_GRID
 	for kind in 4:
-		var instances: Array[Transform3D] = []
+		var chunks: Array = []
+		for _cell in cell_count:
+			var bucket: Array[Transform3D] = []
+			chunks.append(bucket)
 		for i in [23000, 1250, 2400, 2900][kind]:
 			var x := rng.randf_range(1 - EXTENT, EXTENT - 1)
 			var z := rng.randf_range(1 - EXTENT, EXTENT - 1)
 			var d := Vector2(x, z).length()
 			var road := minf(maxf(absf(x - sin(z * 0.37) * smoothstep(3, 11, -z) * 2.6), z + 2), absf(z + 14 + sin(0.38 * x) * 1.7) + 0.43)
 			var patch := sin(x * 0.84 + z * 0.28) + cos(z * 1.2 - x * 0.48)
-			if d < 3.55 or (absf(x) < 3.6 and z > -4.55 and z < 3.6):
+			if d < 3.55 or (absf(x) < 3.6 and z > -4.55 and z < 3.6) or Vector2(x, z).distance_to(SPRING_CENTER) < SPRING_CLEAR_RADIUS:
 				continue
 			if kind != 2 and road < rng.randf_range(0.7, 1.48):
 				continue
@@ -186,8 +194,15 @@ static func dress(parent: Node3D) -> void:
 				s *= 0.92 + patch * 0.23
 			var pos := Vector3(x, altitude(x, z), z)
 			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s)
-			instances.append(Transform3D(basis, pos))
-		batch(parent, tuft(kind), instances, "understory_%d" % kind)
+			var cx := clampi(int(floorf((x + EXTENT) / span * UNDERSTORY_GRID)), 0, UNDERSTORY_GRID - 1)
+			var cz := clampi(int(floorf((z + EXTENT) / span * UNDERSTORY_GRID)), 0, UNDERSTORY_GRID - 1)
+			(chunks[cz * UNDERSTORY_GRID + cx] as Array[Transform3D]).append(Transform3D(basis, pos))
+		var mesh := tuft(kind)
+		for cz in UNDERSTORY_GRID:
+			for cx in UNDERSTORY_GRID:
+				var cell: Array[Transform3D] = chunks[cz * UNDERSTORY_GRID + cx]
+				if not cell.is_empty():
+					batch(parent, mesh, cell, "understory_%d_%d_%d" % [kind, cx, cz])
 	_build_ridge(parent)
 	for variant in 4:
 		var trees: Array[Transform3D] = []
@@ -228,14 +243,21 @@ static func _build_ridge(parent: Node3D) -> void:
 
 
 static func batch(parent: Node3D, mesh: Mesh, instances: Array[Transform3D], label: String) -> void:
+	if instances.is_empty():
+		return
 	var multi := MultiMesh.new()
 	multi.transform_format = MultiMesh.TRANSFORM_3D
 	multi.mesh = mesh
 	multi.instance_count = instances.size()
+	var mesh_aabb := mesh.get_aabb()
+	var bounds := instances[0] * mesh_aabb
 	for i in instances.size():
-		multi.set_instance_transform(i, instances[i])
+		var xform := instances[i]
+		multi.set_instance_transform(i, xform)
+		bounds = bounds.merge(xform * mesh_aabb)
 	var node := MultiMeshInstance3D.new()
 	node.name = label
 	node.multimesh = multi
+	node.custom_aabb = bounds.grow(0.5)
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(node)
