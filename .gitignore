@@ -5,6 +5,9 @@
 .godot/
 .nomedia
 
+# 本机开发环境说明
+/agents_local.md
+
 # 本地参考图、试玩截图和其他临时资料
 /temp/
 /tmp/
