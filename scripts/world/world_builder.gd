@@ -7,6 +7,7 @@ const GatherableNodeScript = preload("res://scripts/world/gatherable_node.gd")
 const DayAnimalScript = preload("res://scripts/entities/day_animal.gd")
 const NightMonsterScript = preload("res://scripts/entities/night_monster.gd")
 
+const Spring = preload("res://scripts/world/spring.gd")
 const Landscape = preload("res://scripts/assets/landscape.gd")
 const G = preload("res://scripts/assets/geometry.gd")
 
@@ -48,6 +49,10 @@ func _ready() -> void:
 	_occupied_positions.clear()
 	_build_daytime_atmosphere()
 	_build_ground()
+	var spring := Spring.new()
+	spring.name = "Spring"
+	spring.position = Vector3(1.6, 0, -7.2)
+	add_child(spring)
 	_build_trees()
 	_build_gatherable_rocks()
 	_build_gatherable_iron_ores()

@@ -91,6 +91,7 @@ const HUNGER_DECAY_PER_SEC: float = 100.0 / 720.0
 const THIRST_DECAY_PER_SEC: float = 100.0 / 600.0
 const STARVATION_HP_LOSS_PER_SEC: float = 1.5
 const DEHYDRATION_HP_LOSS_PER_SEC: float = 2.0
+const WATER_CAPACITY := 3
 const WATER_THIRST_RESTORE: float = 35.0
 const BREAD_HUNGER_RESTORE: float = 35.0
 const COOKED_RABBIT_HUNGER_RESTORE: float = 55.0
@@ -112,7 +113,7 @@ const DEBUG_GRANT_SUPPLIES: Dictionary = {
 # --- Slice 2/3/4/5 初始背包与物品命名 ---
 const DEFAULT_EQUIPPED_TOOL: String = "rusty_hatchet"
 const INITIAL_INVENTORY: Dictionary = {
-	"water": 3,
+	"water": WATER_CAPACITY,
 	"bread": 3,
 	"wood": 0,
 	"stone": 0,

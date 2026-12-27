@@ -156,10 +156,20 @@ func emit_all_states() -> void:
 	EventBus.equipped_item_changed.emit(equipped_tool_id)
 
 
+func refill_water() -> bool:
+	var missing := Config.WATER_CAPACITY - get_item_count("water")
+	if missing <= 0:
+		EventBus.toast_requested.emit("水瓶已满，按 1 喝水", "info")
+		return false
+	add_item("water", missing)
+	EventBus.toast_requested.emit("泉水已装满 · 矿泉水 +%d，按 1 喝水" % missing, "gain")
+	return true
+
+
 func consume_water() -> bool:
 	var count: int = get_item_count("water")
 	if count <= 0:
-		EventBus.toast_requested.emit("矿泉水已耗尽，无法喝水", "warn")
+		EventBus.toast_requested.emit("水喝完了，出屋沿小径走 7 米，到右手边的泉眼按 E 装水", "warn")
 		return false
 	if thirst >= Config.MAX_THIRST - 0.01:
 		EventBus.toast_requested.emit("口渴值已满，暂不需要喝水", "info")
