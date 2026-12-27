@@ -372,13 +372,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _is_headless():
 		return
 
-	if event is InputEventKey:
-		var key_event: InputEventKey = event as InputEventKey
-		if key_event.pressed and not key_event.echo and key_event.keycode == KEY_ESCAPE:
-			_set_mouse_captured(false)
-			get_viewport().set_input_as_handled()
-			return
-
 	if event is InputEventMouseButton:
 		var mouse_btn: InputEventMouseButton = event as InputEventMouseButton
 		if mouse_btn.button_index == MOUSE_BUTTON_LEFT:

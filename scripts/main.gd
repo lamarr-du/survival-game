@@ -15,6 +15,7 @@ const CraftingSystemScript = preload("res://scripts/player/crafting_system.gd")
 const ChatChannelScript = preload("res://scripts/ui/chat_channel.gd")
 const HudBuilderScript = preload("res://scripts/ui/hud_builder.gd")
 
+const PauseMenu = preload("res://scripts/ui/pause_menu.gd")
 const RunSave = preload("res://scripts/core/run_save.gd")
 var save_prefix := "user://region_9527_"
 var _save_elapsed := 0.0
@@ -28,6 +29,7 @@ var survival_stats: SurvivalStatsScript
 var crafting_system: CraftingSystemScript
 var chat_channel: ChatChannelScript
 var hud: CanvasLayer
+var pause_menu: PauseMenu
 
 
 func _ready() -> void:
@@ -84,6 +86,8 @@ func _ready() -> void:
 	shelter_shield.sync_initial_state(player)
 	player.sync_initial_ui_state()
 	chat_channel.sync_initial_state()
+	pause_menu = PauseMenu.new()
+	pause_menu.setup(self)
 	if not data.is_empty():
 		if day_night_cycle.has_won_main_goal and not day_night_cycle.is_endless_mode:
 			day_night_cycle.has_won_main_goal = false

@@ -555,7 +555,7 @@ func _build_area_chat_preview(parent: Control) -> void:
 	header.add_child(Mark.icon("radio", P.MINT))
 	header.add_child(_survivor_count_label)
 
-	header.add_child(_create_status_label("ChatExpandHint", "Tab  频道 / 按键", P.DIM, 12))
+	header.add_child(_create_status_label("ChatExpandHint", "Tab  频道    Esc  菜单", P.DIM, 12))
 
 	var sep := HSeparator.new()
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1242,7 +1242,7 @@ func _populate_chat_history_modal() -> void:
 	_modal_subtitle_label.text = "当前区域存活：%d / %d   |   按 [Tab] 或 [Esc] 关闭并返回" % [alive_cnt, total_cnt]
 
 	var keys := _create_status_label("bindings",
-		"WASD  移动     Space  跳跃     左键  采集 / 攻击     E  交互或开关门     按住 E  屋内修补\nQ / 滚轮  切换装备     1  喝水     2  吃面包     3  吃烤肉     Esc  关闭面板或释放鼠标\nF5  手动存档     F6  读取手动档     F3  读取自动档     每 30 秒和正常退出时自动保存\nT  下一时段     F7  发物资     F8  扣状态     F9  回满     F10 / F11  第 7 / 4 天黄昏", P.MUTE, 13)
+		"WASD  移动     Space  跳跃     左键  采集 / 攻击     E  交互或开关门     按住 E  屋内修补\nQ / 滚轮  切换装备     1  喝水     2  吃面包     3  吃烤肉     Esc  暂停菜单 / 关闭面板\nF5  手动存档     F6  读取手动档     F3  读取自动档     每 30 秒和正常退出时自动保存\nT  下一时段     F7  发物资     F8  扣状态     F9  回满     F10 / F11  第 7 / 4 天黄昏", P.MUTE, 13)
 	_modal_content_box.add_child(keys)
 	var bar := _chat_log.get_v_scroll_bar()
 	bar.value = bar.max_value
