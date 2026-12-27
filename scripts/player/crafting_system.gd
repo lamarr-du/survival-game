@@ -51,11 +51,12 @@ func can_upgrade_shelter() -> Dictionary:
 	var next_cfg: Dictionary = Config.get_shelter_config(next_level)
 	var cost: Dictionary = next_cfg.get("upgrade_cost", {}) as Dictionary
 
-	if _survival_stats == null or not _survival_stats.has_items(cost):
+	var inside: bool = _shelter_manager != null and _shelter_manager.can_reach_upgrade_board(_player_ref)
+	if not inside or _survival_stats == null or not _survival_stats.has_items(cost):
 		return {
 			"ok": false,
 			"maxed": false,
-			"reason": "升级材料不足",
+			"reason": "升级材料不足" if inside else "请进屋后使用升级牌",
 			"next_level": next_level,
 			"next_config": next_cfg,
 			"cost": cost,
