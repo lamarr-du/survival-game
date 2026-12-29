@@ -278,13 +278,13 @@ func _apply_atmosphere_for_current_time() -> void:
 		ramp.append(tint.lerp(P.DAY[i], dawn))
 	sky.sky_top_color = ramp[0]
 	sky.sky_horizon_color = ramp[1]
-	sky.ground_horizon_color = ramp[2]
+	sky.ground_horizon_color = ramp[1]
 	sky.ground_bottom_color = ramp[2].darkened(0.45)
 	env.fog_light_color = ramp[2]
 	var dark := night * (1.0 - dawn)
 	var late := sunset * (1.0 - dawn)
 	env.fog_depth_begin = lerpf(5.5, 2.8, dark)
-	env.fog_depth_end = lerpf(lerpf(75.0, 43.0, late), 14.5, dark)
+	env.fog_depth_end = lerpf(lerpf(211.0, 58.0, late), 14.5, dark)
 	env.fog_sky_affect = 0.06 + 0.38 * dark
 	env.fog_density = 0.95
 	env.ambient_light_color = ramp[4]

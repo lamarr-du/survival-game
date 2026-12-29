@@ -63,20 +63,20 @@ const REGION_TOTAL_SURVIVORS: int = 1000
 const REGION_MIN_SURVIVORS: int = 42
 
 # --- 林地与旧版内圈布局 ---
-const WORLD_GROUND_SIZE: float = 144.0
+const WORLD_GROUND_SIZE: float = 384.0
 const FOREST_LIMIT := WORLD_GROUND_SIZE * 0.5 - 2.0
 const NEAR_WORLD_TREE_COUNT := 22
-const WORLD_TREE_COUNT: int = 76
+const WORLD_TREE_COUNT: int = 490
 const WORLD_TREE_MIN_DIST: float = 9.0
 const WORLD_TREE_MAX_DIST: float = 34.0
 const WORLD_TREE_MIN_SPACING: float = 4.5
 const NEAR_WORLD_ROCK_COUNT := 12
-const WORLD_ROCK_COUNT: int = 40
+const WORLD_ROCK_COUNT: int = 156
 const WORLD_ROCK_MIN_DIST: float = 8.2
 const WORLD_ROCK_MAX_DIST: float = 30.0
 const WORLD_ROCK_MIN_SPACING: float = 3.5
 const NEAR_WORLD_IRON_ORE_COUNT := 7
-const WORLD_IRON_ORE_COUNT: int = 22
+const WORLD_IRON_ORE_COUNT: int = 76
 const WORLD_IRON_MIN_DIST: float = 14.0
 const WORLD_IRON_MAX_DIST: float = 33.0
 const WORLD_IRON_MIN_SPACING: float = 5.0
@@ -194,7 +194,7 @@ const WORLD_RABBIT_COUNT: int = 12
 const NEAR_WORLD_CHICKEN_COUNT := 5
 const WORLD_CHICKEN_COUNT: int = 12
 const ANIMAL_MIN_DIST_FROM_CENTER: float = 7.8
-const ANIMAL_MAX_DIST_FROM_CENTER: float = 68.0
+const ANIMAL_MAX_DIST_FROM_CENTER: float = FOREST_LIMIT - 2.0
 const ANIMAL_SPAWN_MIN_DIST: float = 9.0
 const ANIMAL_SPAWN_MAX_DIST: float = 25.0
 

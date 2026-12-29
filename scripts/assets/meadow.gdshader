@@ -7,8 +7,10 @@ uniform vec3 sun : source_color;
 uniform vec3 clay : source_color;
 uniform vec3 sand : source_color;
 varying vec2 p;
+varying vec3 terrain;
 void vertex(){
 	p = VERTEX.xz;
+	terrain = vec3(COLOR.r * 6.0, VERTEX.y, 1.0 - NORMAL.y);
 }
 void fragment(){
 	float a = texture(field,p/34.0).r;
@@ -17,11 +19,15 @@ void fragment(){
 	float patchy = a*0.74 + b*0.26;
 	vec3 meadow = mix(shade,grass,smoothstep(0.29,0.52,patchy));
 	meadow = mix(meadow,sun,smoothstep(0.54,0.72,patchy+0.065*(c-0.5)));
-	float road = abs(p.x - sin(p.y*0.37)*smoothstep(3.0,11.0,-p.y)*2.6);
-	road = max(road,p.y+2.0);
-	road = min(road,abs(p.y+14.0+sin(0.38*p.x)*1.7)+0.43);
-	road += (b-0.5)*1.35+(c-0.5)*0.63;
+	// 山肩的黄绿草甸、背坡的深绿草地和陡坡风化层。
+	float shoulder = smoothstep(9.0, 25.0, terrain.y + 5.0 * a);
+	meadow = mix(meadow, sun, shoulder * (0.24 + 0.3 * b));
+	meadow = mix(meadow, shade, 0.5 * (1.0 - smoothstep(-4.0, 4.0, terrain.y)));
+	vec3 rock = mix(vec3(0.26,0.205,0.165), vec3(0.54,0.46,0.36), b);
+	float erosion = smoothstep(0.115, 0.19, terrain.z + 0.115 * (patchy - 0.5) + 0.04 * (c - 0.5));
+	meadow = mix(meadow, rock, erosion);
+	float road = terrain.x + (b-0.5)*0.89 + (c-0.5)*0.5;
 	vec3 dirt = mix(clay,sand,smoothstep(0.35,0.6,a*0.45+b*0.35+c*0.20));
-	float mask = max(1.0-smoothstep(0.78,0.99,road),1.0-smoothstep(1.85,2.85,length(p)+(b-0.5)*1.3));
+	float mask = max(1.0-smoothstep(0.94,1.46,road),1.0-smoothstep(1.85,2.85,length(p)+(b-0.5)*1.3));
 	ALBEDO = mix(meadow,dirt,mask) * (0.96+0.08*c);
 }

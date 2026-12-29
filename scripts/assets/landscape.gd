@@ -8,27 +8,90 @@ const WIND = preload("res://scripts/assets/breeze.gdshader")
 const EXTENT := int(Config.WORLD_GROUND_SIZE / 2.0)
 const SPRING_CENTER := Vector2(1.6, -7.2)
 const SPRING_CLEAR_RADIUS := 1.5
-const UNDERSTORY_GRID := 4
+const UNDERSTORY_GRID := 12
+const WIDTH := EXTENT * 2 + 1
+const Terrain = preload("res://scripts/world/terrain.gd")
 static var heights := PackedFloat32Array()
+static var roads := PackedFloat32Array()
+
+
+# 路面、植被、补给和地形碰撞共用一米网格。距离只需烘焙道路附近的窄带。
+static func _prepare_grid() -> void:
+	if not heights.is_empty():
+		return
+	heights.resize(WIDTH * WIDTH)
+	roads.resize(heights.size())
+	roads.fill(6.0)
+	for z in range(-EXTENT, EXTENT + 1):
+		for x in range(-EXTENT, EXTENT + 1):
+			heights[(z + EXTENT) * WIDTH + x + EXTENT] = Terrain.height(x, z)
+	# 逐行、逐列双向削平相邻格的突变。两个轴都限制到 0.58，即使沿
+	# 对角线行走，地面也不超过约 39.4°，给角色和野狗的 45° 上限留有余量。
+	for axis in [1, WIDTH]:
+		for line in WIDTH:
+			var base: int = line * (WIDTH if axis == 1 else 1)
+			for step in range(1, WIDTH):
+				var k: int = base + step * axis
+				heights[k] = minf(heights[k], heights[k - axis] + 0.58)
+			for step in range(WIDTH - 2, -1, -1):
+				var k: int = base + step * axis
+				heights[k] = minf(heights[k], heights[k + axis] + 0.58)
+	for route: Array in [Terrain.TRAIL, Terrain.CLIMB, Terrain.VALLEY]:
+		for i in range(1, route.size()):
+			var a: Vector2 = route[i - 1]
+			var b: Vector2 = route[i]
+			var bounds := Rect2(a, b - a).abs().grow(6)
+			for z in range(int(bounds.position.y), int(bounds.end.y) + 1):
+				for x in range(int(bounds.position.x), int(bounds.end.x) + 1):
+					var k := (z + EXTENT) * WIDTH + x + EXTENT
+					var p := Vector2(x, z)
+					roads[k] = minf(roads[k], p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)))
+
+
+static func _sample(grid: PackedFloat32Array, x: float, z: float) -> float:
+	var ix := clampi(floori(x), -EXTENT, EXTENT - 1)
+	var iz := clampi(floori(z), -EXTENT, EXTENT - 1)
+	var k := (iz + EXTENT) * WIDTH + ix + EXTENT
+	var u := clampf(x - ix, 0.0, 1.0)
+	var v := clampf(z - iz, 0.0, 1.0)
+	if u + v <= 1.0:
+		return grid[k] * (1.0 - u - v) + grid[k + 1] * u + grid[k + WIDTH] * v
+	return grid[k + WIDTH + 1] * (u + v - 1.0) + grid[k + WIDTH] * (1.0 - u) + grid[k + 1] * (1.0 - v)
+
 
 static func altitude(x: float, z: float) -> float:
-	var d := Vector2(x, z).length()
-	var knolls := 0.6 * sin(x * 0.28 + z * 0.17) + 0.46 * cos(z * 0.31 - x * 0.12) + 0.27 * sin(x * 0.47 - z * 0.35)
-	return smoothstep(8.0, 25.0, d) * (knolls + 0.85) + smoothstep(31.0, 42.0, d) * 2.6
+	_prepare_grid()
+	return _sample(heights, x, z)
+
+
+static func road_distance(p: Vector2) -> float:
+	_prepare_grid()
+	return _sample(roads, p.x, p.y)
+
+
+static func can_place(p: Vector2) -> bool:
+	# 留出山顶回望屋顶、屋前看山的视廊，以及背坡停步观景的空间。
+	if road_distance(p) < 2.65 or (absf(p.x) < 4.2 and p.y < -8 and p.y > -105):
+		return false
+	var dx := altitude(p.x + 1, p.y) - altitude(p.x - 1, p.y)
+	var dz := altitude(p.x, p.y + 1) - altitude(p.x, p.y - 1)
+	return dx * dx + dz * dz < 0.96 and Terrain.clear_of_crags(p)
 
 
 static func ground(body: StaticBody3D) -> void:
-	var width := EXTENT * 2 + 1
+	_prepare_grid()
+	var width := WIDTH
 	if not G.meshes.has("meadow"):
 		var geo := G.new()
 		for z in range(-EXTENT, EXTENT + 1):
 			for x in range(-EXTENT, EXTENT + 1):
-				var h := altitude(x, z)
-				heights.append(h)
-				var n := Vector3(altitude(x - 1, z) - altitude(x + 1, z), 2, altitude(x, z - 1) - altitude(x, z + 1)).normalized()
-				geo.point(Vector3(x, h, z), n, Color.WHITE)
+				var k := geo.vertices.size()
+				var h := heights[k]
+				var dx := heights[k - int(x > -EXTENT)] - heights[k + int(x < EXTENT)]
+				var dz := heights[k - WIDTH * int(z > -EXTENT)] - heights[k + WIDTH * int(z < EXTENT)]
+				var n := Vector3(dx, 2, dz).normalized()
+				geo.point(Vector3(x, h, z), n, Color(roads[k] / 6.0, 0, 0))
 				if z < EXTENT and x < EXTENT:
-					var k := geo.vertices.size() - 1
 					geo.indices.append_array(PackedInt32Array([k, k + 1, k + width, k + 1, k + width + 1, k + width]))
 		var mat := G.shader_material("meadow", GROUND)
 		var noise := FastNoiseLite.new()
@@ -166,6 +229,32 @@ static func tuft(kind: int) -> ArrayMesh:
 	return geo.bake(key, "breeze")
 
 
+# 分层风化岩。外轮廓的凸包同时用于无头碰撞，避免能走进石柱或被空气挡住。
+static func crags(parent: StaticBody3D) -> void:
+	for i in Terrain.CRAGS.size():
+		var rock: Vector4 = Terrain.CRAGS[i]
+		var key := "crag_%d" % i
+		if not G.meshes.has(key):
+			var geo := G.new()
+			var width := 2.0 * rock.z
+			var tint: Color = P.STONE[i % 4]
+			var size := Vector3(width, rock.w, width * 0.87)
+			var rot := Vector3(0, i * 2.21, 0)
+			geo.spindle(Vector3.ZERO, size, tint, [
+				Vector4(0.60, -0.45, 0, 0), Vector4(0.50, 0.26, 0, 0),
+				Vector4(0.40, 0.71, 0.04, -0.03), Vector4(0.32, 0.93, 0.08, -0.03),
+				Vector4(0.18, 0.98, 0.11, 0), Vector4(0.001, 1, 0.12, 0),
+			], 7, rot, 0.0)
+			geo.bake(key)
+		var mesh: ArrayMesh = G.meshes[key]
+		var pos := Vector3(rock.x, altitude(rock.x, rock.y), rock.y)
+		var col := CollisionShape3D.new()
+		col.shape = mesh.create_convex_shape()
+		col.position = pos
+		parent.add_child(col)
+		G.mount(parent, mesh, key, pos)
+
+
 static func dress(parent: Node3D) -> void:
 	G.shader_material("breeze", WIND)
 	var rng := RandomNumberGenerator.new()
@@ -177,15 +266,15 @@ static func dress(parent: Node3D) -> void:
 		for _cell in cell_count:
 			var bucket: Array[Transform3D] = []
 			chunks.append(bucket)
-		for i in [23000, 1250, 2400, 2900][kind]:
+		for i in [144000, 8600, 14000, 18000][kind]:
 			var x := rng.randf_range(1 - EXTENT, EXTENT - 1)
 			var z := rng.randf_range(1 - EXTENT, EXTENT - 1)
 			var d := Vector2(x, z).length()
-			var road := minf(maxf(absf(x - sin(z * 0.37) * smoothstep(3, 11, -z) * 2.6), z + 2), absf(z + 14 + sin(0.38 * x) * 1.7) + 0.43)
+			var road := road_distance(Vector2(x, z))
 			var patch := sin(x * 0.84 + z * 0.28) + cos(z * 1.2 - x * 0.48)
 			if d < 3.55 or (absf(x) < 3.6 and z > -4.55 and z < 3.6) or Vector2(x, z).distance_to(SPRING_CENTER) < SPRING_CLEAR_RADIUS:
 				continue
-			if kind != 2 and road < rng.randf_range(0.7, 1.48):
+			if kind != 2 and road < rng.randf_range(1.0, 1.78):
 				continue
 			if kind == 3 and (patch < 0.2 or d < 5.4):
 				continue
@@ -206,10 +295,10 @@ static func dress(parent: Node3D) -> void:
 	_build_ridge(parent)
 	for variant in 4:
 		var trees: Array[Transform3D] = []
-		for i in 120:
-			var pos := Vector3.RIGHT.rotated(Vector3.UP, TAU * (i + rng.randf()) / 120.0)
+		for i in 250:
+			var pos := Vector3.RIGHT.rotated(Vector3.UP, TAU * (i + rng.randf()) / 250.0)
 			pos *= rng.randf_range(EXTENT + 9.0, EXTENT + 24.0) / maxf(absf(pos.x), absf(pos.z))
-			pos.y = rng.randf_range(-2.0, 1.4)
+			pos.y = altitude(pos.x, pos.z) + rng.randf_range(-2.0, 1.4)
 			var s := rng.randf_range(1.05, 2.9)
 			trees.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), pos))
 		batch(parent, pine(variant, true), trees, "tree_line_%d" % variant)
@@ -226,8 +315,8 @@ static func _build_ridge(parent: Node3D) -> void:
 			for i in range(-EXTENT, EXTENT + 1, 2):
 				var p := Vector3(i, 0, EXTENT + 0.75).rotated(Vector3.UP, angle)
 				p.y = altitude(p.x, p.z) - 0.4
-				var size := Vector3(rng.randf_range(4.6, 6.2), rng.randf_range(4.8, 7.5), 4.3)
-				var tint: Color = P.STONE[rng.randi_range(0, 3)]
+				var size := Vector3(rng.randf_range(4.6, 6.2), rng.randf_range(4.6, 9.5) + 2.1 * cos(i * 0.22), 4.3)
+				var tint: Color = P.STONE[rng.randi_range(0, 3)].lerp(P.RIDGE, 0.2)
 				var rot := Vector3(0, angle + rng.randf_range(-0.16, 0.16), 0)
 				geo.spindle(p, size, tint,
 					[Vector4(0.56, -0.65, 0, 0), Vector4(0.53, 0.18, -0.04, 0),
@@ -238,6 +327,21 @@ static func _build_ridge(parent: Node3D) -> void:
 				geo.spindle(foot, Vector3(3.1, rng.randf_range(1.5, 3.3), 1.85), tint.darkened(0.16),
 					[Vector4(0.54, -0.9, 0, 0), Vector4(0.46, 0.31, 0, 0),
 					Vector4(0.25, 0.48, 0.07, 0), Vector4(0.001, 0.51, 0, 0)], 7, rot, 0.0)
+		# 地平线两重折峰延续到远雾里，从山顶向下看也不会露出世界切口。
+		for layer in 2:
+			var count := 42 + layer * 13
+			for i in count:
+				var angle := TAU * (i + rng.randf_range(-0.35, 0.35)) / count + layer * 0.07
+				var dir := Vector3.FORWARD.rotated(Vector3.UP, angle)
+				var reach := (EXTENT + 62 + 90 * layer) / maxf(absf(dir.x), absf(dir.z))
+				var height := rng.randf_range(28.0, 68.0) + layer * 37 + 24 * cos(angle * 6.0)
+				var lean := rng.randf_range(-0.19, 0.19)
+				var tint := P.RIDGE.lerp(P.STONE[1], rng.randf_range(0.05, 0.42))
+				geo.spindle(dir * reach, Vector3(146 + 48 * layer, height, 104), tint, [
+					Vector4(0.57, -0.6, 0, 0), Vector4(0.45, 0.28, -0.02, 0),
+					Vector4(rng.randf_range(0.09, 0.26), 0.78, lean, -0.02),
+					Vector4(0.001, 1, lean + rng.randf_range(-0.12, 0.1), 0),
+				], 8, Vector3(0, angle, 0), 0.0)
 		geo.bake("ridge")
 	G.mount(parent, G.meshes["ridge"], "Ridge", Vector3.ZERO, false)
 
@@ -259,5 +363,8 @@ static func batch(parent: Node3D, mesh: Mesh, instances: Array[Transform3D], lab
 	node.name = label
 	node.multimesh = multi
 	node.custom_aabb = bounds.grow(0.5)
+	if label.begins_with("understory_"):
+		node.visibility_range_end = 68.0
+		node.visibility_range_end_margin = 5.0
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(node)

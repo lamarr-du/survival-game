@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Config = preload("res://scripts/core/game_config.gd")
+const Land = preload("res://scripts/assets/landscape.gd")
 var failed := false
 var prefix := "user://experience_%d_" % Time.get_ticks_usec()
 var graphics := DisplayServer.get_name() != "headless"
@@ -55,21 +56,22 @@ func _run() -> void:
 	var world: Node = game.world_builder
 	var clock: Node = game.day_night_cycle
 	var trees: Node = world.get_trees_root()
-	# 按旧版字段和原有点位构造一个已砍掉一棵树的存档。
-	var legacy: Dictionary = game.RunSave.capture(game)
-	legacy.erase("map_size")
-	legacy.resources = legacy.resources.filter(func(item: Dictionary) -> bool: return item.index < 100)
-	legacy.resources.pop_front()
-	legacy.animals.resize(10)
-	legacy.world._regen_serial = 100
-	game.restart_run(legacy)
+	# 重入同一张地图，验证不会补种已采空点位。
+	var low := Vector3(7, Land.altitude(7, -158) + 0.05, -158)
+	game.player.restore_pose(low, 0, 0, Vector3.ZERO)
+	var snapshot: Dictionary = game.RunSave.capture(game)
+	snapshot.resources.pop_front()
+	game.restart_run(snapshot)
 	await scene_changed
 	game = current_scene
 	world = game.world_builder
 	clock = game.day_night_cycle
 	trees = world.get_trees_root()
-	check(trees.get_child_count() == Config.WORLD_TREE_COUNT - 1, "旧档扩图保留已采集缺口")
-	check(trees.get_node_or_null("Pine_01") == null and world.get_day_animals().size() == 24, "迁移不恢复旧树")
+	for tick in 12:
+		await physics_frame
+	check(game.player.is_on_floor() and game.player.position.distance_to(low) < 0.3, "低地读档后留在原地")
+	check(trees.get_child_count() == Config.WORLD_TREE_COUNT - 1, "丘陵读档保留已采集缺口")
+	check(trees.get_node_or_null("Pine_01") == null and world.get_day_animals().size() == 24, "读档不恢复旧树")
 	game.restart_run()
 	await scene_changed
 	game = current_scene
@@ -77,8 +79,7 @@ func _run() -> void:
 	clock = game.day_night_cycle
 	trees = world.get_trees_root()
 	if graphics:
-		var land: Script = load("res://scripts/assets/landscape.gd")
-		game.player.restore_pose(Vector3(44, land.altitude(44, 12) + 0.2, 12), PI / 2, -0.12, Vector3.ZERO)
+		game.player.restore_pose(Vector3(44, Land.altitude(44, 12) + 0.2, 12), PI / 2, -0.12, Vector3.ZERO)
 		for i in 10:
 			await physics_frame
 		check(not game.shelter_shield.is_player_in_safe_zone(), "外圈不在保护罩内")

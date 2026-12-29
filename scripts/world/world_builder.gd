@@ -144,10 +144,11 @@ func _build_ground() -> void:
 	_ground_body.set_collision_layer_value(Config.LAYER_WORLD, true)
 
 	Landscape.ground(_ground_body)
+	Landscape.crags(_ground_body)
 	for side in 4:
 		var wall := CollisionShape3D.new()
 		var box := BoxShape3D.new()
-		box.size = Vector3(Config.WORLD_GROUND_SIZE, 24, 2)
+		box.size = Vector3(Config.WORLD_GROUND_SIZE, 96, 2)
 		wall.shape = box
 		wall.rotation.y = side * PI * 0.5
 		wall.position = wall.basis.z * (Config.FOREST_LIMIT + 1.0)
@@ -178,7 +179,7 @@ func _build_trees() -> void:
 		var candidate := Vector2(cos(angle) * dist, sin(angle) * dist)
 
 		# 留出木屋门前（-Z 方向）开阔视野走廊，增强出屋第一印象
-		if candidate.y < -2.0 and candidate.y > -16.0 and absf(candidate.x) < 3.2:
+		if not Landscape.can_place(candidate):
 			continue
 
 		if _is_too_close_to_list(candidate, placed_positions, Config.WORLD_TREE_MIN_SPACING):
@@ -269,7 +270,7 @@ func _build_gatherable_rocks() -> void:
 		var candidate := Vector2(cos(angle) * dist, sin(angle) * dist)
 
 		# 避开门前紧贴道路中心线
-		if candidate.y < -4.5 and candidate.y > -10.0 and absf(candidate.x) < 2.2:
+		if not Landscape.can_place(candidate):
 			continue
 		if _is_too_close_to_list(candidate, _occupied_positions, Config.WORLD_ROCK_MIN_SPACING):
 			continue
@@ -356,6 +357,8 @@ func _build_gatherable_iron_ores() -> void:
 		var dist: float = rng.randf_range(Config.WORLD_IRON_MIN_DIST, Config.WORLD_IRON_MAX_DIST)
 		var candidate := Vector2(cos(angle) * dist, sin(angle) * dist)
 
+		if not Landscape.can_place(candidate):
+			continue
 		if _is_too_close_to_list(candidate, _occupied_positions, Config.WORLD_IRON_MIN_SPACING):
 			continue
 
@@ -744,7 +747,7 @@ func _on_forest_time(day: int, hour: float, phase: String) -> void:
 
 
 func populate_outer_forest() -> void:
-	# 新开局和旧存档只补新增面积对应的数量，不还原已采空的内圈。
+	# 新开局按外圈配额布置，内圈保留独立的首日资源。
 	_replenish(0, 0, 1.0, true)
 	_spawned_tree_count = _trees_root.get_child_count()
 	_spawned_rock_count = _rocks_root.get_child_count()
@@ -832,7 +835,11 @@ func _find_regen_position(rng: RandomNumberGenerator, min_dist: float, occupied:
 	var limit := Config.FOREST_LIMIT - 4.0
 	for attempt in 100:
 		# 给近郊保留补给机会，避免扩图后几天内屋旁资源被采空。
-		var radius := 31.0 if not outer_only and rng.randf() < 0.25 else limit
+		var radius := limit
+		if not outer_only and rng.randf() < 0.25:
+			radius = 31.0
+		elif animal and rng.randf() < 0.5:
+			radius = 74.0
 		var cand := Vector2(rng.randf_range(-radius, radius), rng.randf_range(-radius, radius))
 		if cand.length() < min_dist or cand.distance_squared_to(player) < 64.0:
 			continue
@@ -840,7 +847,7 @@ func _find_regen_position(rng: RandomNumberGenerator, min_dist: float, occupied:
 			continue
 		if animal and cand.length() > Config.ANIMAL_MAX_DIST_FROM_CENTER:
 			continue
-		if cand.y < -2.0 and cand.y > -12.0 and absf(cand.x) < 2.6:
+		if not Landscape.can_place(cand):
 			continue
 		if not _is_too_close_to_list(cand, occupied, spacing):
 			return cand

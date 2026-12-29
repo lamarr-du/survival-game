@@ -39,7 +39,7 @@ func setup(scene: Node) -> void:
 	panel.add_child(_body)
 	if DisplayServer.get_name() != "headless" and not game.save_prefix.is_empty():
 		var config := ConfigFile.new()
-		if config.load(game.save_prefix + "display.cfg") == OK:
+		if config.load(game.display_path) == OK:
 			_quality = clampi(int(config.get_value("display", "quality", 1)), 0, 2)
 			_apply_quality()
 			if not OS.get_cmdline_args().has("--fullscreen") and not OS.get_cmdline_args().has("--windowed"):
@@ -201,5 +201,5 @@ func _save_settings() -> void:
 	var config := ConfigFile.new()
 	config.set_value("display", "quality", _quality)
 	config.set_value("display", "fullscreen", _fullscreen())
-	if config.save(game.save_prefix + "display.cfg") != OK:
+	if config.save(game.display_path) != OK:
 		_status.text = "设置已生效，但无法保存到本机"

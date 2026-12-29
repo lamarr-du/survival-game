@@ -114,6 +114,8 @@ func _exit_tree() -> void:
 
 
 func _configure_collision() -> void:
+	floor_snap_length = 0.32
+	floor_constant_speed = true
 	collision_layer = 0
 	collision_mask = 0
 	# Layer 5（enemy）：被玩家近战检测，被保护罩 Layer 6 拦截
@@ -129,10 +131,12 @@ func _build_body() -> void:
 
 	var col := CollisionShape3D.new()
 	col.name = "MonsterHitbox"
-	var box := BoxShape3D.new()
-	box.size = Vector3(0.90, 1.05, 1.24) * body_scale
-	col.shape = box
-	col.position = Vector3(0.0, box.size.y * 0.5, 0.0)
+	# 圆底沿斜坡网格滑行，避免方盒前缘在三角形接缝处被判作撞墙。
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.45 * body_scale
+	capsule.height = 1.05 * body_scale
+	col.shape = capsule
+	col.position = Vector3.UP * capsule.height * 0.5
 	add_child(col)
 
 	_visual_root = Node3D.new()
@@ -219,7 +223,7 @@ func _physics_process(delta: float) -> void:
 	elif shelter != null:
 		_process_shelter_assault(delta, shelter)
 
-	if state != State.APPROACH_SHELTER:
+	if state != State.APPROACH_SHELTER and state != State.CHASE_PLAYER:
 		_blocked_time = 0.0
 		_detour_time = 0.0
 	move_and_slide()
@@ -228,17 +232,22 @@ func _physics_process(delta: float) -> void:
 func _process_chase_player(delta: float, player: Node3D) -> void:
 	var to_player := Vector3(player.global_position.x - global_position.x, 0.0, player.global_position.z - global_position.z)
 	var dist: float = to_player.length()
+	var reach := global_position.distance_to(player.global_position)
 	if dist > 0.01:
-		var dir: Vector3 = to_player / dist
+		var dir := _approach_direction(to_player / dist, delta)
 		_face_direction(dir, delta, 10.0)
-		if dist > PLAYER_ATTACK_RANGE * 0.82:
+		if reach > PLAYER_ATTACK_RANGE * 0.82:
 			velocity.x = lerpf(velocity.x, dir.x * move_speed, clampf(9.0 * delta, 0.0, 1.0))
 			velocity.z = lerpf(velocity.z, dir.z * move_speed, clampf(9.0 * delta, 0.0, 1.0))
 		else:
 			velocity.x = lerpf(velocity.x, 0.0, clampf(12.0 * delta, 0.0, 1.0))
 			velocity.z = lerpf(velocity.z, 0.0, clampf(12.0 * delta, 0.0, 1.0))
 
-	if dist <= PLAYER_ATTACK_RANGE and _attack_timer <= 0.0:
+	if reach <= PLAYER_ATTACK_RANGE and _attack_timer <= 0.0:
+		var bite := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 0.65,
+			player.global_position + Vector3.UP * 0.8, 1 << (Config.LAYER_WORLD - 1))
+		if not get_world_3d().direct_space_state.intersect_ray(bite).is_empty():
+			return
 		_attack_timer = attack_cooldown
 		_play_lunge_feedback()
 		if player.has_method("apply_monster_damage"):
@@ -317,8 +326,10 @@ func _approach_direction(forward: Vector3, delta: float) -> Vector3:
 		_blocked_time = 0.0
 		for i in get_slide_collision_count():
 			var hit := get_slide_collision(i)
-			var obstacle := hit.get_collider() as Gatherable
-			if obstacle == null:
+			var obstacle := hit.get_collider() as StaticBody3D
+			if obstacle == null or (not obstacle is Gatherable and state != State.CHASE_PLAYER):
+				continue
+			if hit.get_normal().y > cos(floor_max_angle):
 				continue
 			var tangent := Vector3.UP.cross(hit.get_normal()).normalized()
 			if tangent.is_zero_approx():

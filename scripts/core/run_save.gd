@@ -1,7 +1,7 @@
 extends RefCounted
 ## 仅保存明确列出的逻辑状态。场景、材质、碰撞和信号由新场景重建。
 const Config = preload("res://scripts/core/game_config.gd")
-const VERSION := 1
+const VERSION := 2
 const CLOCK := ["current_day", "day_elapsed_hours", "current_phase", "is_endless_mode", "has_won_main_goal"]
 const STATS := ["health", "hunger", "thirst", "equipped_tool_id", "owned_tools", "inventory",
 	"monsters_killed", "bosses_killed", "total_wood_gathered"]
@@ -117,11 +117,6 @@ static func _restore_world(w: Node, data: Dictionary) -> void:
 		if monster.is_boss:
 			EventBus.boss_hp_changed.emit(monster.display_name, monster.current_health, monster.max_health, true)
 	_apply(w, WORLD, data.world)
-	if not data.has("map_size"):
-		w.populate_outer_forest()
-		# 旧档在首批刷完后不再累计夜间秒数。
-		if w._is_night_spawning_active and w._pending_night_spawns.is_empty():
-			w._night_elapsed = (data.clock.day_elapsed_hours - 13.0) * Config.NIGHT_DURATION_SEC / 11.0
 	if w._tide_in_break:
 		EventBus.beast_tide_break_updated.emit(w._tide_break_timer, w._tide_wave_index + 1, w._tide_total_waves, true)
 	elif w._tide_active:
