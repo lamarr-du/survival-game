@@ -345,6 +345,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _is_modal_open:
 		return
 
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_V:
+		_survival_stats.sew_coat(_is_player_indoors())
+		get_viewport().set_input_as_handled()
+		return
+
 	if event.is_action_pressed("use_water") and not event.is_echo():
 		if _survival_stats != null:
 			_survival_stats.consume_water()
@@ -421,7 +426,7 @@ func _process(delta: float) -> void:
 		_repair_warn_cooldown = maxf(0.0, _repair_warn_cooldown - delta)
 
 	if _hud != null and _shelter_manager != null:
-		_hud.update_home_direction(to_local(_shelter_manager.global_position), Landscape.Regions.region(Vector2(position.x, position.z)))
+		_hud.update_home_direction(to_local(_shelter_manager.global_position), _survival_stats.travel_text(Vector2(position.x, position.z), _day_night_cycle.current_phase == "day"))
 	_update_camera_shake(delta)
 	_update_hand_walk_bob(delta)
 	_update_torch_flicker(delta)
@@ -504,6 +509,9 @@ func _physics_process(delta: float) -> void:
 			wish_dir = wish_dir.normalized()
 
 	var wet := Landscape.River.wading(position)
+	var zone := Landscape.Regions.region(Vector2(position.x, position.z))
+	var sprint := not wet and not wish_dir.is_zero_approx() and Input.is_key_pressed(KEY_SHIFT)
+	wish_dir *= _survival_stats.advance_travel(delta, zone, _day_night_cycle.current_phase == "day", sprint)
 	if wet != _wading:
 		_wading = wet
 		if wet:

@@ -433,6 +433,9 @@ func _run_all_tests() -> void:
 		_assert_true(animal.get_collision_mask_value(Config.LAYER_WORLD), "白天生物必须与 Layer 1 world 碰撞")
 		var animal_dist_xz: float = Vector2(animal.global_position.x, animal.global_position.z).length()
 		_assert_true(animal_dist_xz > Config.SHIELD_RADIUS + 0.5, "白天生物不应进入保护罩内部")
+		if animal.habitat != Vector2.ZERO:
+			_assert_true(animal.display_name in ["Lv1 雪兔", "Lv2 沙鸡"], "区域动物名称")
+			continue
 		if animal.animal_level == 1:
 			_assert_eq(animal.display_name, "Lv1 小白兔", "Lv1 白天生物显示名必须为 Lv1 小白兔")
 			rabbits.append(animal)

@@ -37,8 +37,11 @@ func _run() -> void:
 	await _water()
 	await _sites()
 	await _regions()
-	for i in 60:
-		await physics_frame
+	await _travel()
+	# 先释放循环环境音，让音频线程在退出前回收播放实例。
+	game.queue_free()
+	await process_frame
+	await create_timer(0.25, true, false, true).timeout
 	print("Exploration ", "FAILED" if failed else "PASSED")
 	quit(1 if failed else 0)
 
@@ -135,3 +138,41 @@ func _regions() -> void:
 			veins += 1
 	print("Western trees ", forest, " remote veins ", veins)
 	check(forest > 190 and veins == 60, "区域资源分布")
+
+
+func _travel() -> void:
+	const R = Land.Regions
+	var stats: Node = game.survival_stats
+	check(stats.travel_text(Vector2(0, -171), true).contains("严寒"), "雪线预警")
+	check(stats.advance_travel(10, R.HOME, true, true) > 1 and stats.exhausted, "冲刺耗尽")
+	check(stats.advance_travel(6, R.HOME, true, true) == 1 and stats.stamina >= 35, "喘息恢复")
+	var water: float = stats.thirst
+	stats.advance_travel(10, R.SAND, false, false)
+	check(stats.thirst == water, "夜间热消退")
+	stats.advance_travel(10, R.SAND, true, false)
+	check(stats.thirst < water - 3 and stats.consume_water(), "高温加速耗水与补水")
+	await pose(40, -244, 1.5, 0.04)
+	stats.advance_travel(43, R.SNOW, true, false)
+	await capture("cold")
+	var hp: float = stats.health
+	for i in 10:
+		stats.advance_travel(1, R.SNOW, true, false)
+	check(stats.health < hp and stats.cold == 100, "低温伤害")
+	stats.equipped_tool_id = "torch"
+	stats.advance_travel(18, R.SNOW, true, false)
+	check(stats.cold == 0, "火把复温")
+	stats.equipped_tool_id = Land.Config.DEFAULT_EQUIPPED_TOOL
+	stats.add_item("fur", 2)
+	stats.sew_coat(false)
+	check(not stats.coat, "必须回屋制衣")
+	stats.sew_coat(true)
+	stats.advance_travel(60, R.SNOW, true, false)
+	check(stats.coat and stats.cold == 0, "保暖衣")
+	var count := 0
+	for animal: Node3D in game.world_builder.get_day_animals():
+		if animal.habitat != Vector2.ZERO:
+			count += 1
+			var pos := Vector2(animal.position.x, animal.position.z)
+			check(pos.distance_to(animal.habitat) <= 16.1, "动物栖息地")
+			check(R.region(pos) == (R.SNOW if animal.animal_level == 1 else R.SAND), "动物区域")
+	check(count == 8, "区域动物数量")

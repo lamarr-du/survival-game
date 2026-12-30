@@ -12,6 +12,11 @@ var equipped_tool_id: String = Config.DEFAULT_EQUIPPED_TOOL
 var stored_tools: Array[String] = []
 var owned_tools: Array[String] = [Config.DEFAULT_EQUIPPED_TOOL]
 var inventory: Dictionary = {}
+const Regions = preload("res://scripts/world/regions.gd")
+var stamina := 100.0
+var exhausted := false
+var cold := 0.0
+var coat := false
 var decay_enabled: bool = true
 
 var monsters_killed: int = 0
@@ -367,7 +372,7 @@ func _on_items_gained(drops: Dictionary, source_name: String) -> void:
 			continue
 		if get_item_count(item_id) == 0:
 			match item_id:
-				"fur": hints.append("毛皮可升级木屋、做火把、短刀和护垫")
+				"fur": hints.append("屋内按 V 用两张毛皮制保暖衣，也可升级木屋、做火把和护垫")
 				"feather": hints.append("羽毛配毛皮可做羽绒护垫")
 				"fang": hints.append("兽牙配木材可做兽牙矛尖")
 				"boss_fang": hints.append("头领兽牙配铁矿石可做头领牙刃")
@@ -456,3 +461,53 @@ func get_hunger() -> float:
 
 func get_thirst() -> float:
 	return thirst
+
+
+func sew_coat(indoors: bool) -> void:
+	if coat:
+		EventBus.toast_requested.emit("已穿保暖衣", "info")
+	elif not indoors or not consume_items({"fur": 2}):
+		EventBus.toast_requested.emit("回木屋按 V 缝制保暖衣 · 需要毛皮 ×2", "info")
+	else:
+		coat = true
+		EventBus.toast_requested.emit("已穿保暖衣 · 雪岭不再失温", "success")
+
+
+func advance_travel(delta: float, zone: String, daylight: bool, sprint: bool) -> float:
+	if exhausted and stamina >= 35:
+		exhausted = false
+	var running := sprint and not exhausted and stamina > 0.0
+	stamina = clampf(stamina + delta * (-10.0 if running else 6.0), 0, 100)
+	if stamina <= 0:
+		exhausted = true
+	if decay_enabled and not _is_game_over and not _is_victory_paused:
+		var freezing := zone == Regions.SNOW and not coat and equipped_tool_id != "torch"
+		var before := cold
+		cold = clampf(cold + delta * (2.0 if freezing else -6.0), 0, 100)
+		if before < 75 and cold >= 75:
+			EventBus.toast_requested.emit("快冻僵了！换火把或往南撤离雪岭", "danger")
+		if cold >= 100:
+			apply_damage(0.8 * delta)
+		if zone == Regions.SAND and daylight:
+			thirst = maxf(0, thirst - (0.68 if running else 0.39) * delta)
+	return 1.55 if running else 1.0
+
+
+func travel_text(p: Vector2, daylight: bool) -> String:
+	var zone := Regions.region(p)
+	var result := zone
+	if zone == Regions.SNOW:
+		if coat or equipped_tool_id == "torch":
+			result += " · 已保暖"
+		else:
+			result += " · 失温 %d%%" % int(cold)
+			result += "\n换火把或向南撤离"
+	elif zone == Regions.SAND and daylight:
+		result += " · 酷热\n加速缺水 · 1 饮水"
+	elif p.y < -160 and not coat:
+		result += "\n前方严寒 · 备火把或毛皮衣"
+	elif p.x > 16 and p.y > 70 and maxf(p.x, p.y) > 162 and daylight:
+		result += "\n东南酷热 · 备足水"
+	if stamina < 99.9:
+		result += "\n体力 %d%%  %s" % [int(stamina), "喘息" if exhausted else "Shift 跑"]
+	return result

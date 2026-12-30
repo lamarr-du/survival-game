@@ -3,7 +3,7 @@ extends RefCounted
 const Config = preload("res://scripts/core/game_config.gd")
 const VERSION := 2
 const CLOCK := ["current_day", "day_elapsed_hours", "current_phase", "is_endless_mode", "has_won_main_goal"]
-const STATS := ["health", "hunger", "thirst", "equipped_tool_id", "owned_tools", "inventory",
+const STATS := ["stamina", "exhausted", "coat", "cold", "health", "hunger", "thirst", "equipped_tool_id", "owned_tools", "inventory",
 	"monsters_killed", "bosses_killed", "total_wood_gathered"]
 const CHAT := ["alive_survivors", "_message_history", "_queued_messages", "_triggered_scripts",
 	"_is_endless_mode", "_has_reacted_upgrade", "_has_reacted_blocked", "_has_reacted_shield_expired"]
@@ -11,7 +11,7 @@ const WORLD := ["_regen_serial", "_pending_night_spawns", "_is_night_spawning_ac
 	"_monster_serial", "_is_endless_mode", "_tide_active", "_tide_day", "_tide_wave_index",
 	"_tide_in_break", "_tide_break_timer", "_tide_wave_elapsed", "_tide_stat_multiplier"]
 const CREATURE := ["position", "rotation", "velocity", "current_health", "state"]
-const ANIMAL := CREATURE + ["animal_level", "_move_dir", "_state_timer", "_hop_timer", "_zigzag_timer",
+const ANIMAL := CREATURE + ["habitat", "animal_level", "_move_dir", "_state_timer", "_hop_timer", "_zigzag_timer",
 	"_flee_min_timer", "_current_flee_speed", "_zigzag_angle_rad", "_last_threat_pos", "_has_threat_pos"]
 const MONSTER := CREATURE + ["monster_level", "max_health", "shelter_attack", "player_attack",
 	"_attack_timer", "_shield_bump_timer", "_patrol_orbit_sign", "_approach_angle", "_blocked_time",
@@ -107,7 +107,7 @@ static func _restore_world(w: Node, data: Dictionary) -> void:
 	w._spawned_rock_count = w.get_rocks_root().get_child_count()
 	w._spawned_iron_ore_count = w.get_iron_ores_root().get_child_count()
 	for entry: Dictionary in data.animals:
-		var animal: Node = w._create_day_animal(entry.animal_level, entry.name, Vector2.ZERO, 1)
+		var animal: Node = w._create_day_animal(entry.animal_level, entry.name, entry.habitat, 1)
 		w.get_animals_root().add_child(animal)
 		_apply(animal, ANIMAL, entry)
 		animal._rng.state = entry.rng

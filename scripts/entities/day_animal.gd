@@ -20,6 +20,7 @@ const P = preload("res://scripts/assets/palette_config.gd")
 const Creature = preload("res://scripts/assets/creature.gd")
 var _rig: Creature
 
+var habitat := Vector2.ZERO
 var animal_level: int = 1
 var animal_id: String = "white_rabbit"
 var animal_name: String = "小白兔"
@@ -69,6 +70,10 @@ func configure(level: int, seed_value: int = 0) -> void:
 	current_health = max_health
 	drops = (cfg.get("drops", {}) as Dictionary).duplicate()
 
+	if habitat != Vector2.ZERO:
+		animal_name = "雪兔" if level == 1 else "沙鸡"
+		display_name = "Lv%d %s" % [level, animal_name]
+		drops["fur" if level == 1 else "feather"] = 2
 	wander_speed = float(cfg.get("wander_speed", 1.35))
 	flee_speed = float(cfg.get("flee_speed", 4.2))
 	flee_speed_min = float(cfg.get("flee_speed_min", flee_speed))
@@ -119,7 +124,7 @@ func _build_body() -> void:
 	add_child(_visual_root)
 	_rig = Creature.new()
 	_visual_root.add_child(_rig)
-	_rig.build("rabbit" if animal_level == 1 else "chick", animal_level, position.x)
+	_rig.build("rabbit" if animal_level == 1 else "chick", animal_level, position.x, habitat != Vector2.ZERO)
 	_rig.add_contact(self)
 	_mesh_instances = _rig.parts
 
@@ -297,6 +302,12 @@ func _steer_within_bounds(dir: Vector3) -> Vector3:
 	else:
 		result = result.normalized()
 
+	if habitat != Vector2.ZERO:
+		var back := Vector3(habitat.x, 0, habitat.y) - flat_pos
+		if back.length() > 12:
+			return (back.normalized() + result * 0.35).normalized()
+		return result
+
 	# 靠近保护罩外沿时向外侧和切线偏转，绝不闯入保护罩内部
 	if dist_center < Config.ANIMAL_MIN_DIST_FROM_CENTER + 1.2 and dist_center > 0.01:
 		var outward := flat_pos / dist_center
@@ -316,6 +327,11 @@ func _steer_within_bounds(dir: Vector3) -> Vector3:
 
 func _enforce_clearing_bounds() -> void:
 	var flat_pos := Vector2(global_position.x, global_position.z)
+	if habitat != Vector2.ZERO:
+		var bounded := habitat + (flat_pos - habitat).limit_length(16)
+		global_position.x = bounded.x
+		global_position.z = bounded.y
+		return
 	var dist: float = flat_pos.length()
 	var hard_min: float = Config.ANIMAL_MIN_DIST_FROM_CENTER - 0.5
 	if dist < hard_min:

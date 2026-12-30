@@ -474,6 +474,8 @@ func _create_day_animal(level: int, node_name: String, pos_xz: Vector2, seed_val
 	var animal: DayAnimalScript = DayAnimalScript.new()
 	animal.name = node_name
 	animal.position = Vector3(pos_xz.x, Landscape.altitude(pos_xz.x, pos_xz.y) + 0.05, pos_xz.y)
+	if node_name.begins_with("Wild_"):
+		animal.habitat = pos_xz
 	animal.configure(level, seed_val)
 	return animal
 
@@ -773,16 +775,19 @@ func _replenish(day: int, hour: int, ratio: float, outer_only := false) -> void:
 	if player != null:
 		player_xz = Vector2(player.position.x, player.position.z)
 	var rabbits := 0
+	var wild := [0, 0]
 	var animals := get_day_animals()
 	for animal: DayAnimalScript in animals:
-		if animal.animal_level == 1:
+		if animal.habitat != Vector2.ZERO:
+			wild[animal.animal_level - 1] += 1
+		elif animal.animal_level == 1:
 			rabbits += 1
 	var missing := [
 		Config.WORLD_TREE_COUNT - _count_active_gatherables(_trees_root),
 		Config.WORLD_ROCK_COUNT - _count_active_gatherables(_rocks_root),
 		Config.WORLD_IRON_ORE_COUNT - _count_active_gatherables(_iron_ores_root),
 		Config.WORLD_RABBIT_COUNT - rabbits,
-		Config.WORLD_CHICKEN_COUNT - (animals.size() - rabbits),
+		Config.WORLD_CHICKEN_COUNT - (animals.size() - rabbits - wild[0] - wild[1]),
 	]
 	var spacing := [Config.WORLD_TREE_MIN_SPACING, Config.WORLD_ROCK_MIN_SPACING,
 		Config.WORLD_IRON_MIN_SPACING, 2.4, 2.4]
@@ -806,6 +811,18 @@ func _replenish(day: int, hour: int, ratio: float, outer_only := false) -> void:
 					var prefix := "WhiteRabbit" if kind == 3 else "Chicken"
 					_animals_root.add_child(_create_day_animal(kind - 2, "%s_%03d" % [prefix, _regen_serial], spot, rng.randi()))
 			added += 1
+	for i in 2:
+		for j in ceili((4 - wild[i]) * ratio):
+			var center := Vector2(0, -241) if i == 0 else Vector2(156, 228)
+			for attempt in 60:
+				var spot := center + Vector2(rng.randf_range(-37, 37), rng.randf_range(-15, 15))
+				if not Landscape.can_place(spot) or spot.distance_to(player_xz) < 8 or _is_too_close_to_list(spot, occupied, 3):
+					continue
+				occupied.append(spot)
+				_regen_serial += 1
+				_animals_root.add_child(_create_day_animal(i + 1, "Wild_%d" % _regen_serial, spot, rng.randi()))
+				added += 1
+				break
 	if added > 0 and not outer_only:
 		EventBus.toast_requested.emit("林间资源与小动物已补充（+%d 处）" % added, "info")
 

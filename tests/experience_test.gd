@@ -59,6 +59,9 @@ func _run() -> void:
 	# 重入同一张地图，验证不会补种已采空点位。
 	var low := Vector3(7, Land.altitude(7, -158) + 0.05, -158)
 	game.player.restore_pose(low, 0, 0, Vector3.ZERO)
+	world.discoveries["tower"] = true
+	game.survival_stats.coat = true
+	game.survival_stats.stamina = 27
 	var snapshot: Dictionary = game.RunSave.capture(game)
 	snapshot.resources.pop_front()
 	game.restart_run(snapshot)
@@ -69,9 +72,10 @@ func _run() -> void:
 	trees = world.get_trees_root()
 	for tick in 12:
 		await physics_frame
+	check(world.discoveries.has("tower") and game.survival_stats.coat and game.survival_stats.stamina < 40, "搜寻和旅行状态读档")
 	check(game.player.is_on_floor() and game.player.position.distance_to(low) < 0.3, "低地读档后留在原地")
 	check(trees.get_child_count() == Config.WORLD_TREE_COUNT - 1, "丘陵读档保留已采集缺口")
-	check(trees.get_node_or_null("Pine_01") == null and world.get_day_animals().size() == 24, "读档不恢复旧树")
+	check(trees.get_node_or_null("Pine_01") == null and world.get_day_animals().size() == 32, "读档不恢复旧树")
 	game.restart_run()
 	await scene_changed
 	game = current_scene
