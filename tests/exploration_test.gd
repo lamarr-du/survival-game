@@ -36,6 +36,9 @@ func _run() -> void:
 	player = game.player
 	await _water()
 	await _sites()
+	await _regions()
+	for i in 60:
+		await physics_frame
 	print("Exploration ", "FAILED" if failed else "PASSED")
 	quit(1 if failed else 0)
 
@@ -100,3 +103,35 @@ func _sites() -> void:
 			check(player.try_interact() and player.position.y < Land.altitude(p.x, p.y) + 1, "下塔")
 	var data: Dictionary = game.RunSave.capture(game)
 	check(data.discoveries.size() == 3, "保存已搜寻地点")
+
+
+func _regions() -> void:
+	const R = Land.Regions
+	var areas := {
+		"snow": [0, -230, 0, R.SNOW], "pine": [-246, 0, PI / 2, R.WOODS],
+		"reed": [-158, 240, PI, R.MARSH], "dune": [170, 245, PI, R.SAND],
+		"steppe": [236, 0, -PI / 2, R.FIELD],
+	}
+	for label: String in areas:
+		var a: Array = areas[label]
+		await pose(a[0], a[1], a[2], 0.10 if label == "snow" else -0.12)
+		check(R.region(Vector2(a[0], a[1])) == a[3], "区域 " + label)
+		check(player.is_on_floor() and absf(player.position.y - Land.altitude(a[0], a[1])) < 0.24, "地表 " + label + str(player.position))
+		await capture(label)
+	await pose(189, 0, -PI / 2)
+	Input.action_press("move_forward")
+	for i in 90:
+		await physics_frame
+		check(player.is_on_floor(), "跨越地块接缝")
+	Input.action_release("move_forward")
+	check(player.position.x > 195, "通过地块接缝")
+	var forest := 0
+	var veins := 0
+	for tree: Node3D in game.world_builder.get_trees_root().get_children():
+		if R.region(Vector2(tree.position.x, tree.position.z)) == R.WOODS:
+			forest += 1
+	for ore: Node3D in game.world_builder.get_iron_ores_root().get_children():
+		if R.region(Vector2(ore.position.x, ore.position.z)) in [R.SNOW, R.SAND]:
+			veins += 1
+	print("Western trees ", forest, " remote veins ", veins)
+	check(forest > 190 and veins == 60, "区域资源分布")

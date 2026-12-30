@@ -427,14 +427,14 @@ func _build_top_left_panel(parent: Control) -> void:
 	vbox.add_child(_kit_label)
 
 
-func update_home_direction(local_home: Vector3) -> void:
+func update_home_direction(local_home: Vector3, zone := "") -> void:
 	var distance := Vector2(local_home.x, local_home.z).length()
 	_home_label.visible = distance >= 25.0
 	if not _home_label.visible:
 		return
 	var sector := posmod(roundi(atan2(local_home.x, -local_home.z) * 4.0 / PI), 8)
 	var directions := ["正前方", "右前方", "右侧", "右后方", "正后方", "左后方", "左侧", "左前方"]
-	_home_label.text = "回屋  ·  %s  %d 米" % [directions[sector], roundi(distance)]
+	_home_label.text = zone + "\n回屋  ·  %s  %d 米" % [directions[sector], roundi(distance)]
 
 
 func _build_top_center_tide_and_boss(parent: Control) -> void:

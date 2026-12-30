@@ -153,7 +153,7 @@ func _build_ground() -> void:
 	for side in 4:
 		var wall := CollisionShape3D.new()
 		var box := BoxShape3D.new()
-		box.size = Vector3(Config.WORLD_GROUND_SIZE, 96, 2)
+		box.size = Vector3(Config.WORLD_GROUND_SIZE, 256, 2)
 		wall.shape = box
 		wall.rotation.y = side * PI * 0.5
 		wall.position = wall.basis.z * (Config.FOREST_LIMIT + 1.0)
@@ -229,7 +229,7 @@ func _create_gatherable_tree(
 	# Preserve the layout RNG stream, including the old crown dimensions.
 	var height := rng.randf_range(2.2, 3.0)
 	var radius := rng.randf_range(1.25, 1.75)
-	var model := G.mount(visual_root, Landscape.pine(index % 4), "pine")
+	var model := G.mount(visual_root, Landscape.pine(index % 4, false, Landscape.Regions.region(Vector2(pos.x, pos.z)) == Landscape.Regions.SNOW), "pine")
 	model.scale = Vector3(radius / 1.5, (trunk_height + height) / 5.2, radius / 1.5)
 	tree.register_visual_mesh(model)
 	return tree
@@ -792,7 +792,7 @@ func _replenish(day: int, hour: int, ratio: float, outer_only := false) -> void:
 	for kind in missing.size():
 		for i in ceili(missing[kind] * ratio):
 			var spot := _find_regen_position(rng, min_radius[kind], occupied, spacing[kind],
-				player_xz, outer_only, kind >= 3)
+				player_xz, outer_only, kind, outer_only and kind < 3 and i < [360, 100, 60][kind])
 			if spot == Vector2.ZERO:
 				continue
 			occupied.append(spot)
@@ -833,16 +833,27 @@ func _count_active_gatherables(root_node: Node3D) -> int:
 
 
 func _find_regen_position(rng: RandomNumberGenerator, min_dist: float, occupied: Array[Vector2],
-		spacing: float, player: Vector2, outer_only: bool, animal: bool) -> Vector2:
+		spacing: float, player: Vector2, outer_only: bool, kind: int, distant: bool) -> Vector2:
+	var animal := kind >= 3
 	var limit := Config.FOREST_LIMIT - 4.0
+	if not outer_only and not animal:
+		distant = rng.randf() < 0.38
 	for attempt in 100:
 		# 给近郊保留补给机会，避免扩图后几天内屋旁资源被采空。
-		var radius := limit
-		if not outer_only and rng.randf() < 0.25:
+		var radius := limit if distant else 186.0
+		if not distant and not outer_only and rng.randf() < 0.25:
 			radius = 31.0
 		elif animal and rng.randf() < 0.5:
 			radius = 74.0
 		var cand := Vector2(rng.randf_range(-radius, radius), rng.randf_range(-radius, radius))
+		if distant:
+			var zone := Landscape.Regions.region(cand)
+			if zone == Landscape.Regions.HOME:
+				continue
+			if kind == 0 and (zone == Landscape.Regions.SAND or (zone != Landscape.Regions.WOODS and rng.randf() > 0.10)):
+				continue
+			if kind == 2 and zone != Landscape.Regions.SNOW and zone != Landscape.Regions.SAND:
+				continue
 		if cand.length() < min_dist or cand.distance_squared_to(player) < 64.0:
 			continue
 		if outer_only and cand.length() < 37.0:

@@ -9,7 +9,9 @@ const EXTENT := int(Config.WORLD_GROUND_SIZE / 2.0)
 const SPRING_CENTER := Vector2(1.6, -7.2)
 const SPRING_CLEAR_RADIUS := 1.5
 const UNDERSTORY_GRID := 12
-const WIDTH := EXTENT * 2 + 1
+const Regions = preload("res://scripts/world/regions.gd")
+const CORE := Regions.CORE
+const WIDTH := CORE * 2 + 1
 const Sites = preload("res://scripts/world/landmarks.gd")
 const River = preload("res://scripts/world/river.gd")
 const Terrain = preload("res://scripts/world/terrain.gd")
@@ -21,12 +23,15 @@ static var roads := PackedFloat32Array()
 static func _prepare_grid() -> void:
 	if not heights.is_empty():
 		return
+	Regions.prepare()
 	heights.resize(WIDTH * WIDTH)
 	roads.resize(heights.size())
 	roads.fill(6.0)
-	for z in range(-EXTENT, EXTENT + 1):
-		for x in range(-EXTENT, EXTENT + 1):
-			heights[(z + EXTENT) * WIDTH + x + EXTENT] = Sites.foundation(Vector2(x, z), River.carve(Vector2(x, z), Terrain.height(x, z)), Terrain)
+	for z in range(-CORE, CORE + 1):
+		for x in range(-CORE, CORE + 1):
+			var p := Vector2(x, z)
+			var h := Sites.foundation(p, River.carve(p, Terrain.height(x, z)), Terrain)
+			heights[(z + CORE) * WIDTH + x + CORE] = lerpf(h, 9.0, smoothstep(170, 190, max(abs(x), abs(z))))
 	# 逐行、逐列双向削平相邻格的突变。两个轴都限制到 0.58，即使沿
 	# 对角线行走，地面也不超过约 39.4°，给角色和野狗的 45° 上限留有余量。
 	for axis in [1, WIDTH]:
@@ -45,15 +50,15 @@ static func _prepare_grid() -> void:
 			var bounds := Rect2(a, b - a).abs().grow(6)
 			for z in range(int(bounds.position.y), int(bounds.end.y) + 1):
 				for x in range(int(bounds.position.x), int(bounds.end.x) + 1):
-					var k := (z + EXTENT) * WIDTH + x + EXTENT
+					var k := (z + CORE) * WIDTH + x + CORE
 					var p := Vector2(x, z)
 					roads[k] = minf(roads[k], p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)))
 
 
 static func _sample(grid: PackedFloat32Array, x: float, z: float) -> float:
-	var ix := clampi(floori(x), -EXTENT, EXTENT - 1)
-	var iz := clampi(floori(z), -EXTENT, EXTENT - 1)
-	var k := (iz + EXTENT) * WIDTH + ix + EXTENT
+	var ix := clampi(floori(x), -CORE, CORE - 1)
+	var iz := clampi(floori(z), -CORE, CORE - 1)
+	var k := (iz + CORE) * WIDTH + ix + CORE
 	var u := clampf(x - ix, 0.0, 1.0)
 	var v := clampf(z - iz, 0.0, 1.0)
 	if u + v <= 1.0:
@@ -63,11 +68,15 @@ static func _sample(grid: PackedFloat32Array, x: float, z: float) -> float:
 
 static func altitude(x: float, z: float) -> float:
 	_prepare_grid()
+	if maxf(absf(x), absf(z)) >= CORE:
+		return Regions.sample(x, z)
 	return _sample(heights, x, z)
 
 
 static func road_distance(p: Vector2) -> float:
 	_prepare_grid()
+	if maxf(absf(p.x), absf(p.y)) > 185:
+		return Regions.trail(p)
 	return _sample(roads, p.x, p.y)
 
 
@@ -85,15 +94,15 @@ static func ground(body: StaticBody3D) -> void:
 	var width := WIDTH
 	if not G.meshes.has("meadow"):
 		var geo := G.new()
-		for z in range(-EXTENT, EXTENT + 1):
-			for x in range(-EXTENT, EXTENT + 1):
+		for z in range(-CORE, CORE + 1):
+			for x in range(-CORE, CORE + 1):
 				var k := geo.vertices.size()
 				var h := heights[k]
-				var dx := heights[k - int(x > -EXTENT)] - heights[k + int(x < EXTENT)]
-				var dz := heights[k - WIDTH * int(z > -EXTENT)] - heights[k + WIDTH * int(z < EXTENT)]
+				var dx := heights[k - int(x > -CORE)] - heights[k + int(x < CORE)]
+				var dz := heights[k - WIDTH * int(z > -CORE)] - heights[k + WIDTH * int(z < CORE)]
 				var n := Vector3(dx, 2, dz).normalized()
-				geo.point(Vector3(x, h, z), n, Color(roads[k] / 6.0, 0, 0))
-				if z < EXTENT and x < EXTENT:
+				geo.point(Vector3(x, h, z), n, Color(minf(road_distance(Vector2(x, z)) / 6.0, 1), 0, 0))
+				if z < CORE and x < CORE:
 					geo.indices.append_array(PackedInt32Array([k, k + 1, k + width, k + 1, k + width + 1, k + width]))
 		var mat := G.shader_material("meadow", GROUND)
 		var noise := FastNoiseLite.new()
@@ -118,12 +127,13 @@ static func ground(body: StaticBody3D) -> void:
 	collider.name = "GroundCollision"
 	collider.shape = shape
 	body.add_child(collider)
+	Regions.build(body)
 	G.mount(body, G.meshes["meadow"], "GroundMesh", Vector3.ZERO, false)
 
 
 # Branch tips hang down in groups, with a lighter shoulder and dark underside.
-static func pine(variant: int, distant := false) -> ArrayMesh:
-	var key := "pine_%d_%d" % [variant, int(distant)]
+static func pine(variant: int, distant := false, snowy := false) -> ArrayMesh:
+	var key := "pine_%d_%d_%d" % [variant, int(distant), int(snowy)]
 	if G.meshes.has(key):
 		return G.meshes[key]
 	var geo := G.new()
@@ -153,6 +163,8 @@ static func pine(variant: int, distant := false) -> ArrayMesh:
 			var dip := -0.19 if lobe else 0.09
 			var tip := h + dip + rng.randf_range(-0.18, 0.18)
 			var col := base.lerp(P.TIPS[variant], rng.randf_range(0.0, 0.27))
+			if snowy:
+				col = Color("cce4f4").darkened(rng.randf_range(0, 0.14))
 			var normal := (ray + Vector3.UP * 0.68).normalized()
 			geo.point(offset + Vector3.UP * (h + 0.11), Vector3.DOWN, base.darkened(0.54))
 			geo.point(offset + ray * length * radius + Vector3.UP * tip, normal, col.darkened(0.19))
@@ -261,7 +273,7 @@ static func dress(parent: Node3D) -> void:
 	G.shader_material("breeze", WIND)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 78453
-	var span: float = float(EXTENT * 2)
+	var span: float = float(CORE * 2)
 	var cell_count := UNDERSTORY_GRID * UNDERSTORY_GRID
 	for kind in 4:
 		var chunks: Array = []
@@ -269,8 +281,8 @@ static func dress(parent: Node3D) -> void:
 			var bucket: Array[Transform3D] = []
 			chunks.append(bucket)
 		for i in [144000, 8600, 14000, 18000][kind]:
-			var x := rng.randf_range(1 - EXTENT, EXTENT - 1)
-			var z := rng.randf_range(1 - EXTENT, EXTENT - 1)
+			var x := rng.randf_range(1 - CORE, CORE - 1)
+			var z := rng.randf_range(1 - CORE, CORE - 1)
 			var d := Vector2(x, z).length()
 			var road := road_distance(Vector2(x, z))
 			var patch := sin(x * 0.84 + z * 0.28) + cos(z * 1.2 - x * 0.48)
@@ -287,8 +299,8 @@ static func dress(parent: Node3D) -> void:
 				s *= 0.92 + patch * 0.23
 			var pos := Vector3(x, altitude(x, z), z)
 			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s)
-			var cx := clampi(int(floorf((x + EXTENT) / span * UNDERSTORY_GRID)), 0, UNDERSTORY_GRID - 1)
-			var cz := clampi(int(floorf((z + EXTENT) / span * UNDERSTORY_GRID)), 0, UNDERSTORY_GRID - 1)
+			var cx := clampi(int(floorf((x + CORE) / span * UNDERSTORY_GRID)), 0, UNDERSTORY_GRID - 1)
+			var cz := clampi(int(floorf((z + CORE) / span * UNDERSTORY_GRID)), 0, UNDERSTORY_GRID - 1)
 			(chunks[cz * UNDERSTORY_GRID + cx] as Array[Transform3D]).append(Transform3D(basis, pos))
 		var mesh := tuft(kind)
 		for cz in UNDERSTORY_GRID:
@@ -296,6 +308,7 @@ static func dress(parent: Node3D) -> void:
 				var cell: Array[Transform3D] = chunks[cz * UNDERSTORY_GRID + cx]
 				if not cell.is_empty():
 					batch(parent, mesh, cell, "understory_%d_%d_%d" % [kind, cx, cz])
+	Regions.dress(parent, load("res://scripts/assets/landscape.gd"))
 	_build_ridge(parent)
 	for variant in 4:
 		var trees: Array[Transform3D] = []
@@ -367,7 +380,9 @@ static func batch(parent: Node3D, mesh: Mesh, instances: Array[Transform3D], lab
 	node.name = label
 	node.multimesh = multi
 	node.custom_aabb = bounds.grow(0.5)
-	if label.begins_with("understory_"):
+	if label.begins_with("flora_"):
+		node.visibility_range_end = 92.0
+	elif label.begins_with("understory_"):
 		node.visibility_range_end = 68.0
 		node.visibility_range_end_margin = 5.0
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

@@ -421,7 +421,7 @@ func _process(delta: float) -> void:
 		_repair_warn_cooldown = maxf(0.0, _repair_warn_cooldown - delta)
 
 	if _hud != null and _shelter_manager != null:
-		_hud.update_home_direction(to_local(_shelter_manager.global_position))
+		_hud.update_home_direction(to_local(_shelter_manager.global_position), Landscape.Regions.region(Vector2(position.x, position.z)))
 	_update_camera_shake(delta)
 	_update_hand_walk_bob(delta)
 	_update_torch_flicker(delta)
