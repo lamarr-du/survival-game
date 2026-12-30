@@ -82,7 +82,7 @@ static func road_distance(p: Vector2) -> float:
 
 static func can_place(p: Vector2) -> bool:
 	# 留出山顶回望屋顶、屋前看山的视廊，以及背坡停步观景的空间。
-	if Sites.reserve(p) or River.shore(p) < 3.5 or road_distance(p) < 2.65 or (absf(p.x) < 4.2 and p.y < -8 and p.y > -105):
+	if Regions.reserve(p) or Sites.reserve(p) or River.shore(p) < 3.5 or road_distance(p) < 2.65 or (absf(p.x) < 4.2 and p.y < -8 and p.y > -105):
 		return false
 	var dx := altitude(p.x + 1, p.y) - altitude(p.x - 1, p.y)
 	var dz := altitude(p.x, p.y + 1) - altitude(p.x, p.y - 1)
@@ -286,7 +286,7 @@ static func dress(parent: Node3D) -> void:
 			var d := Vector2(x, z).length()
 			var road := road_distance(Vector2(x, z))
 			var patch := sin(x * 0.84 + z * 0.28) + cos(z * 1.2 - x * 0.48)
-			if Sites.reserve(Vector2(x, z)) or absf(x - River.X) < 8.5 and absf(z) < 2.3:
+			if Regions.reserve(Vector2(x, z)) or Sites.reserve(Vector2(x, z)) or absf(x - River.X) < 8.5 and minf(absf(z), absf(z - 17)) < 2.3:
 				continue
 			if River.shore(Vector2(x, z)) < 0.45 or d < 3.55 or (absf(x) < 3.6 and z > -4.55 and z < 3.6) or Vector2(x, z).distance_to(SPRING_CENTER) < SPRING_CLEAR_RADIUS:
 				continue

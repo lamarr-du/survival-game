@@ -14,6 +14,8 @@ const HAND_REST_POS: Vector3 = Vector3(0.421, -0.282, -0.53)
 const HAND_REST_ROT_DEG: Vector3 = Vector3(-4.0, -13.0, -10.0)
 const MAX_STATION_INTERACT_DIST: float = 3.4
 
+var camp_warmth := false
+var trail_hint := ""
 var _wading := false
 var _near_ridge := false
 var _last_ground := Vector3(0, 0.05, 0)
@@ -224,7 +226,7 @@ func _on_ui_modal_toggled(is_open: bool) -> void:
 
 
 func _on_shelter_damaged(raw_atk: int, _actual_dmg: int, _cur_hp: int, _max_hp: int, blocked: bool) -> void:
-	if _is_game_over or _is_victory_open:
+	if _is_game_over or _is_victory_open or position.length() > 25:
 		return
 	if not blocked:
 		if raw_atk >= 24:
@@ -426,7 +428,8 @@ func _process(delta: float) -> void:
 		_repair_warn_cooldown = maxf(0.0, _repair_warn_cooldown - delta)
 
 	if _hud != null and _shelter_manager != null:
-		_hud.update_home_direction(to_local(_shelter_manager.global_position), _survival_stats.travel_text(Vector2(position.x, position.z), _day_night_cycle.current_phase == "day"))
+		var travel := _survival_stats.travel_text(Vector2(position.x, position.z), _day_night_cycle.current_phase == "day", camp_warmth)
+		_hud.update_home_direction(to_local(_shelter_manager.global_position), travel + trail_hint, _survival_stats.stamina)
 	_update_camera_shake(delta)
 	_update_hand_walk_bob(delta)
 	_update_torch_flicker(delta)
@@ -511,7 +514,7 @@ func _physics_process(delta: float) -> void:
 	var wet := Landscape.River.wading(position)
 	var zone := Landscape.Regions.region(Vector2(position.x, position.z))
 	var sprint := not wet and not wish_dir.is_zero_approx() and Input.is_key_pressed(KEY_SHIFT)
-	wish_dir *= _survival_stats.advance_travel(delta, zone, _day_night_cycle.current_phase == "day", sprint)
+	wish_dir *= _survival_stats.advance_travel(delta, Landscape.Regions.HOME if camp_warmth else zone, _day_night_cycle.current_phase == "day", sprint)
 	if wet != _wading:
 		_wading = wet
 		if wet:

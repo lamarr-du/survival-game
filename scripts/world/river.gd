@@ -21,7 +21,7 @@ static func carve(p: Vector2, base: float) -> float:
 		return base
 	var shallow := 1.0 - smoothstep(3, 6, absf(p.y - FORD))
 	var bed := LEVEL + maxf(-1.75 + shallow * 1.4, d * 0.38)
-	if absf(p.y) < 4 and d > 0:
+	if minf(absf(p.y), absf(p.y - 17)) < 4 and d > 0:
 		bed = minf(bed, LEVEL + 0.38 + maxf(d - 4, 0) * 0.2)
 	return lerpf(bed, base, smoothstep(4, 12, d))
 
@@ -68,8 +68,10 @@ static func _block(body: StaticBody3D, center: Vector3, size: Vector3) -> void:
 
 
 static func build(body: StaticBody3D) -> void:
-	for span: Vector2 in [Vector2(-66, FORD - 3), Vector2(FORD + 3, -1.9), Vector2(1.9, 43)]:
+	for span: Vector2 in [Vector2(-66, FORD - 3), Vector2(FORD + 3, -1.9), Vector2(1.9, 15), Vector2(19, 43)]:
 		_block(body, Vector3(X, LEVEL, (span.x + span.y) * 0.5), Vector3(7, 8, span.y - span.x))
+	_block(body, Vector3(X, LEVEL, 17), Vector3(7, 8, 4))
+	body.get_child(-1).name = "BridgeGap"
 	var deep := CollisionShape3D.new()
 	var lake := CylinderShape3D.new()
 	lake.radius = 19.2
@@ -93,6 +95,7 @@ static func build(body: StaticBody3D) -> void:
 	falls.unit_size = 8
 	falls.volume_db = -10
 	falls.autoplay = true
+	falls.tree_exiting.connect(falls.stop)
 	body.add_child(falls)
 
 

@@ -60,6 +60,7 @@ func _run() -> void:
 	var low := Vector3(7, Land.altitude(7, -158) + 0.05, -158)
 	game.player.restore_pose(low, 0, 0, Vector3.ZERO)
 	world.discoveries["tower"] = true
+	game.expedition.restore({"bridge": true, "routes": [true, false], "fires": [1, 0]})
 	game.survival_stats.coat = true
 	game.survival_stats.stamina = 27
 	var snapshot: Dictionary = game.RunSave.capture(game)
@@ -72,6 +73,8 @@ func _run() -> void:
 	trees = world.get_trees_root()
 	for tick in 12:
 		await physics_frame
+	check(game.expedition.flames[0].visible and game.expedition.progress.routes == [true, false]
+		and world.get_ground_body().get_node("BridgeGap").disabled, "营火、车道和桥的实体恢复")
 	check(world.discoveries.has("tower") and game.survival_stats.coat and game.survival_stats.stamina < 40, "搜寻和旅行状态读档")
 	check(game.player.is_on_floor() and game.player.position.distance_to(low) < 0.3, "低地读档后留在原地")
 	check(trees.get_child_count() == Config.WORLD_TREE_COUNT - 1, "丘陵读档保留已采集缺口")

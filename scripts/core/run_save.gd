@@ -42,7 +42,7 @@ static func capture(game: Node) -> Dictionary:
 		"world": _fields(w, WORLD), "level": cabin.current_level, "hp": cabin.current_durability,
 		"door": door != null and door.is_door_open, "position": player.position,
 		"yaw": player.rotation.y, "pitch": player._pitch_rad, "velocity": player.velocity,
-		"discoveries": w.discoveries, "resources": [], "animals": [], "monsters": [],
+		"journey": game.expedition.progress, "discoveries": w.discoveries, "resources": [], "animals": [], "monsters": [],
 	}
 	for group: Node in [w.get_trees_root(), w.get_rocks_root(), w.get_iron_ores_root()]:
 		for item: Node in group.get_children():
@@ -83,6 +83,7 @@ static func restore(game: Node, data: Dictionary) -> void:
 	game.player.restore_pose(data.position, data.yaw, data.pitch, data.velocity)
 	game.hud.restore_session(not shield.is_shield_active, data.clock.is_endless_mode)
 	_restore_world(game.world_builder, data)
+	game.expedition.restore(data.journey)
 
 
 static func _restore_world(w: Node, data: Dictionary) -> void:
@@ -158,9 +159,9 @@ static func read(path: String) -> Dictionary:
 	if digest != _digest(bytes):
 		return {}
 	var data: Variant = bytes_to_var(bytes)
-	if not data is Dictionary or data.get("version") != VERSION:
+	if not data is Dictionary or data.get("version") != VERSION or data.get("map_size") != Config.WORLD_GROUND_SIZE:
 		return {}
-	if not data.has_all(["level", "hp", "door", "position", "yaw", "pitch", "velocity",
+	if not data.has_all(["journey", "level", "hp", "door", "position", "yaw", "pitch", "velocity",
 			"resources", "animals", "monsters", "clock", "stats", "chat", "world"]):
 		return {}
 	if not (data.clock.has_all(CLOCK) and data.stats.has_all(STATS)

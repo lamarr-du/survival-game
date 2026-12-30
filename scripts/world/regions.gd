@@ -12,7 +12,19 @@ const FIELD := "东部草原"
 const WOODS := "西部密林"
 const MARSH := "芦苇湿地"
 const SAND := "赤砂丘陵"
+const POSTS := [Vector2(-17, -400), Vector2(258, 400)]
+const DEPOTS := [Vector2(-5, -9), Vector2(5, -9)]
 static var grid := PackedFloat32Array()
+
+
+static func reserve(p: Vector2) -> bool:
+	for c: Vector2 in POSTS:
+		if p.distance_squared_to(c) < 100:
+			return true
+	for c: Vector2 in DEPOTS:
+		if p.distance_squared_to(c) < 12:
+			return true
+	return false
 
 
 static func region(p: Vector2) -> String:
@@ -32,7 +44,7 @@ static func trail(p: Vector2) -> float:
 	return minf(ew, minf(n, south))
 
 
-static func _height(x: float, z: float) -> float:
+static func _raw(x: float, z: float) -> float:
 	var d := maxf(absf(x), absf(z)) - CORE
 	var ripple := sin(0.088 * x + 0.04 * z) + cos(z * 0.083)
 	var h := 9.0 + ripple * 2.7
@@ -45,6 +57,14 @@ static func _height(x: float, z: float) -> float:
 		var mud := 4 + ripple * 0.85 + cos(x * 0.17 - z * 0.13) * 0.44
 		h = lerpf(h, lerpf(mud, dunes, smoothstep(-20, 80, x)), smoothstep(42, 165, z))
 	return lerpf(9.0, h, smoothstep(0, 24, d))
+
+
+static func _height(x: float, z: float) -> float:
+	for c: Vector2 in POSTS:
+		var d := Vector2(x, z).distance_to(c)
+		if d < 20:
+			return lerpf(_raw(c.x, c.y), _raw(x, z), smoothstep(8, 20, d))
+	return _raw(x, z)
 
 
 static func prepare() -> void:
@@ -65,6 +85,20 @@ static func prepare() -> void:
 			for i in range(N - 2, -1, -1):
 				var k: int = base + axis * i
 				grid[k] = minf(grid[k], grid[k + axis] + 0.57 * STEP)
+
+	# 全局限坡可能削低山峰一侧。在最终高度场上以平台边界为基准，
+	# 两向约束高低差，保持每个轴上的最大坡度，车、帐篷和火堆共用地基。
+	for c: Vector2 in POSTS:
+		var h := sample(c.x, c.y)
+		for row in N:
+			var dz := maxf(0, absf(row * STEP - EDGE - c.y) - 8)
+			if dz > 180:
+				continue
+			for col in N:
+				var dx := maxf(0, absf(col * STEP - EDGE - c.x) - 8)
+				var step := (dx + dz) * 0.57
+				var k := row * N + col
+				grid[k] = clampf(grid[k], h - step, h + step)
 
 
 static func sample(x: float, z: float) -> float:
@@ -159,7 +193,7 @@ static func dress(parent: Node3D, land: Script) -> void:
 			var plants: Array[Transform3D] = []
 			for i in (10 if zone == SAND else 220):
 				var p := Vector2(x + rng.randf() * 32, z + rng.randf() * 32)
-				if trail(p) < 2.4 or region(p) != zone:
+				if reserve(p) or trail(p) < 2.4 or region(p) != zone:
 					continue
 				var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.6, 1.5))
 				plants.append(Transform3D(basis, Vector3(p.x, sample(p.x, p.y), p.y)))

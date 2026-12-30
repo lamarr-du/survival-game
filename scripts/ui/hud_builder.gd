@@ -427,10 +427,12 @@ func _build_top_left_panel(parent: Control) -> void:
 	vbox.add_child(_kit_label)
 
 
-func update_home_direction(local_home: Vector3, zone := "") -> void:
+func update_home_direction(local_home: Vector3, zone := "", stamina := 100.0) -> void:
 	var distance := Vector2(local_home.x, local_home.z).length()
-	_home_label.visible = distance >= 25.0
-	if not _home_label.visible:
+	_home_label.visible = distance >= 25.0 or stamina < 99.9
+	if distance < 25.0:
+		if _home_label.visible:
+			_home_label.text = "体力 %d%%" % int(stamina)
 		return
 	var sector := posmod(roundi(atan2(local_home.x, -local_home.z) * 4.0 / PI), 8)
 	var directions := ["正前方", "右前方", "右侧", "右后方", "正后方", "左后方", "左侧", "左前方"]
@@ -1312,7 +1314,7 @@ func _populate_chat_history_modal() -> void:
 	_modal_subtitle_label.text = "当前区域存活：%d / %d   |   按 [Tab] 或 [Esc] 关闭并返回" % [alive_cnt, total_cnt]
 
 	var keys := _create_status_label("bindings",
-		"WASD  移动     Space  跳跃     左键  采集 / 攻击     E  交互或开关门     按住 E  屋内修补\nQ / 滚轮  切换装备     1  喝水     2  吃面包     3  吃烤肉     Esc  暂停菜单 / 关闭面板\n门前小径右侧按 E 装水     Lv1 工作台可寄存工具、加工狩猎材料\nF5  手动存档     F6  读取手动档     F3  读取自动档     每 30 秒和正常退出时自动保存\nT  下一时段     F7  发物资     F8  扣状态     F9  回满     F10 / F11  第 7 / 4 天黄昏", P.MUTE, 13)
+		"WASD 移动   Shift 跑   Space 跳   左键 采集 / 攻击   E 交互   按住 E 屋内修补\nQ / 滚轮  切换装备     1  喝水     2  吃面包     3  吃烤肉     Esc  暂停菜单 / 关闭面板\n门前小径右侧按 E 装水     Lv1 工作台可寄存工具、加工狩猎材料   V  屋内做保暖衣\nF5  手动存档     F6  读取手动档     F3  读取自动档     每 30 秒和正常退出时自动保存\nT  下一时段     F7  发物资     F8  扣状态     F9  回满     F10 / F11  第 7 / 4 天黄昏", P.MUTE, 13)
 	_modal_content_box.add_child(keys)
 	var bar := _chat_log.get_v_scroll_bar()
 	bar.value = bar.max_value

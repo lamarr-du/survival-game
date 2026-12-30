@@ -58,7 +58,13 @@ func _run() -> void:
 		quit(1)
 		return
 	game.day_night_cycle.enter_endless_mode()
-	quit(0 if game.day_night_cycle.is_endless_mode and not game.hud.is_victory_visible() else 1)
+	var passed: bool = game.day_night_cycle.is_endless_mode and not game.hud.is_victory_visible()
+	if DisplayServer.get_name() != "headless":
+		RenderingServer.frame_post_draw.disconnect(_time_frame)
+		game.queue_free()
+		await process_frame
+		await create_timer(0.5, true, false, true).timeout
+	quit(0 if passed else 1)
 
 
 func _on_wave(_day: int, _index: int, _total: int, _boss: bool) -> void:

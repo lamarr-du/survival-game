@@ -92,6 +92,10 @@ func _reset_initial_state() -> void:
 
 
 func _process(delta: float) -> void:
+	advance_needs(delta)
+
+
+func advance_needs(delta: float) -> void:
 	if _is_game_over or _is_victory_paused or not decay_enabled:
 		return
 
@@ -493,10 +497,12 @@ func advance_travel(delta: float, zone: String, daylight: bool, sprint: bool) ->
 	return 1.55 if running else 1.0
 
 
-func travel_text(p: Vector2, daylight: bool) -> String:
+func travel_text(p: Vector2, daylight: bool, warm := false) -> String:
 	var zone := Regions.region(p)
 	var result := zone
-	if zone == Regions.SNOW:
+	if warm:
+		result += " · 营火庇护"
+	elif zone == Regions.SNOW:
 		if coat or equipped_tool_id == "torch":
 			result += " · 已保暖"
 		else:

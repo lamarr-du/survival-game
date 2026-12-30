@@ -797,7 +797,7 @@ func _replenish(day: int, hour: int, ratio: float, outer_only := false) -> void:
 	for kind in missing.size():
 		for i in ceili(missing[kind] * ratio):
 			var spot := _find_regen_position(rng, min_radius[kind], occupied, spacing[kind],
-				player_xz, outer_only, kind, outer_only and kind < 3 and i < [360, 100, 60][kind])
+				player_xz, outer_only, kind, _belt(kind, i, outer_only, rng))
 			if spot == Vector2.ZERO:
 				continue
 			occupied.append(spot)
@@ -849,12 +849,23 @@ func _count_active_gatherables(root_node: Node3D) -> int:
 	return count
 
 
+# 初次布置保留中圈配额，后续补给也有机会落在每个距离带。
+func _belt(kind: int, index: int, initial: bool, rng: RandomNumberGenerator) -> int:
+	if kind >= 3:
+		return 0
+	if initial:
+		if index < [360, 100, 60][kind]:
+			return 1
+		return 2 if index < [650, 240, 140][kind] else 0
+	var roll := rng.randf()
+	return 0 if roll < 0.45 else (1 if roll < 0.78 else 2)
+
+
 func _find_regen_position(rng: RandomNumberGenerator, min_dist: float, occupied: Array[Vector2],
-		spacing: float, player: Vector2, outer_only: bool, kind: int, distant: bool) -> Vector2:
+		spacing: float, player: Vector2, outer_only: bool, kind: int, belt: int) -> Vector2:
 	var animal := kind >= 3
-	var limit := Config.FOREST_LIMIT - 4.0
-	if not outer_only and not animal:
-		distant = rng.randf() < 0.38
+	var distant := belt > 0
+	var limit := Config.FOREST_LIMIT - 4.0 if belt == 2 else 314.0
 	for attempt in 100:
 		# 给近郊保留补给机会，避免扩图后几天内屋旁资源被采空。
 		var radius := limit if distant else 186.0
@@ -864,6 +875,8 @@ func _find_regen_position(rng: RandomNumberGenerator, min_dist: float, occupied:
 			radius = 74.0
 		var cand := Vector2(rng.randf_range(-radius, radius), rng.randf_range(-radius, radius))
 		if distant:
+			if belt == 2 and maxf(absf(cand.x), absf(cand.y)) < 320:
+				continue
 			var zone := Landscape.Regions.region(cand)
 			if zone == Landscape.Regions.HOME:
 				continue

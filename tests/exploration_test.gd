@@ -24,7 +24,7 @@ func pose(x: float, z: float, yaw := 0.0, pitch := -0.14) -> void:
 
 
 func capture(label: String) -> void:
-	if DisplayServer.get_name() != "headless":
+	if DisplayServer.get_name() != "headless" and "--capture" in OS.get_cmdline_user_args():
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("res://temp/wilds_%s.png" % label)
 
@@ -38,10 +38,17 @@ func _run() -> void:
 	await _sites()
 	await _regions()
 	await _travel()
+	if "--trek" in OS.get_cmdline_user_args():
+		await _trek()
+	await _journey()
 	# 先释放循环环境音，让音频线程在退出前回收播放实例。
 	game.queue_free()
 	await process_frame
-	await create_timer(0.25, true, false, true).timeout
+	if DisplayServer.get_name() != "headless":
+		# 固定帧率下模拟秒与声卡时钟不同，按真实时间等待混音线程退出。
+		var deadline := Time.get_ticks_msec() + 600
+		while Time.get_ticks_msec() < deadline:
+			await process_frame
 	print("Exploration ", "FAILED" if failed else "PASSED")
 	quit(1 if failed else 0)
 
@@ -137,7 +144,7 @@ func _regions() -> void:
 		if R.region(Vector2(ore.position.x, ore.position.z)) in [R.SNOW, R.SAND]:
 			veins += 1
 	print("Western trees ", forest, " remote veins ", veins)
-	check(forest > 190 and veins == 60, "区域资源分布")
+	check(forest > 190 and veins == 140, "区域资源分布")
 
 
 func _travel() -> void:
@@ -176,3 +183,94 @@ func _travel() -> void:
 			check(pos.distance_to(animal.habitat) <= 16.1, "动物栖息地")
 			check(R.region(pos) == (R.SNOW if animal.animal_level == 1 else R.SAND), "动物区域")
 	check(count == 8, "区域动物数量")
+
+
+func _journey() -> void:
+	var trip: Node = game.expedition
+	var stats: Node = game.survival_stats
+	var clock: Node = game.day_night_cycle
+	await pose(-52.1, 17.7, 0, -0.16)
+	check(player.try_interact() and not trip.progress.bridge, "材料不足不能修桥")
+	stats.add_item("wood", 30)
+	stats.add_item("iron_ore", 8)
+	check(player.try_interact() and trip.progress.bridge and stats.get_item_count("wood") == 24, "修桥扣料")
+	await pose(-49, 17, PI / 2)
+	await capture("south_bridge")
+	Input.action_press("move_forward")
+	for i in 280:
+		await physics_frame
+	Input.action_release("move_forward")
+	check(player.position.x < -69, "走过南桥 " + str(player.position))
+	for i in 2:
+		var p: Vector2 = Land.Regions.POSTS[i]
+		for offset: Vector2 in [Vector2(-2,-4), Vector2(3.9,1.9), Vector2(4.8,2.4)]:
+			check(absf(Land.altitude(p.x + offset.x, p.y + offset.y) - trip.posts[i].position.y) < 0.015, "驿站地基")
+		await pose(p.x, p.y + 8.5)
+		await capture("outpost%d" % i)
+		await pose(p.x + 3.9, p.y + 4.3, 0, -0.3)
+		check(player.try_interact() and trip.progress.routes[i], "修车道 %d" % i)
+		var before: float = clock.day_elapsed_hours
+		check(player.try_interact() and player.position.length() < 14, "搭车回屋")
+		check(is_equal_approx(clock.day_elapsed_hours - before, 0.8), "车程扣时")
+		var depot: Vector2 = Land.Regions.DEPOTS[i]
+		await pose(depot.x, depot.y + 2.5, 0, -0.3)
+		check(player.try_interact() and player.position.length() > 380, "搭车出发")
+		await physics_frame
+		await pose(p.x, p.y + 4.2, 0, -0.5)
+		check(player.try_interact() and trip.flames[i].visible, "营火点燃")
+	var fur: int = stats.get_item_count("fur")
+	var hp: float = stats.health
+	clock.jump_to_day_hour(1, 20.0)
+	for tick in 14:
+		await physics_frame
+	check(player.camp_warmth and stats.health == hp, "营火防夜雾")
+	await capture("camp")
+	trip._ride(player, 1, false)
+	check(player.position.length() > 380, "不能乘车跳过夜间")
+	clock.advance_to_next_phase()
+	check(stats.get_item_count("fur") == fur + 2 and not trip.flames[1].visible, "日出结算")
+	clock.jump_to_day_hour(4, 19.1)
+	var cabin: Node = game.shelter_manager
+	var durability: int = cabin.current_durability
+	var dog: Node = game.world_builder.spawn_night_monster(2, Vector2(0, 2.3))
+	dog._attack_timer = 0
+	for i in 40:
+		await physics_frame
+	check(cabin.current_durability < durability and stats.health < hp, "远野夜雾和离家攻屋")
+	clock.jump_to_day_hour(7, 18.1)
+	trip._light(player, 1)
+	check(not trip.flames[1].visible, "兽潮夜不能躲在营地")
+	trip._ride(player, 1, false)
+	check(player.position.length() < 14 and clock.current_phase == "dusk", "黄昏乘车回防")
+
+
+# --trek 额外实走两条外圈小径，按物理帧计时。--capture 保存途中视角。
+func _trek() -> void:
+	for north in [true, false]:
+		var route: Array[Vector2] = []
+		for d in range(188, 394, 4):
+			var x := 19 * sin((192.0 - d) / 28) if north else d * 0.68 + 15 * sin(d / 35.0)
+			route.append(Vector2(x, -d if north else d))
+		await pose(route[0].x, route[0].y)
+		var start := Engine.get_physics_frames()
+		var air := 0
+		Input.action_press("move_forward")
+		for dest in route:
+			for tick in 145:
+				var diff := dest - Vector2(player.position.x, player.position.z)
+				if diff.length() < 0.4:
+					break
+				player.rotation.y = atan2(-diff.x, -diff.y)
+				await physics_frame
+				if not player.is_on_floor():
+					air += 1
+				if tick == 144:
+					check(false, "驿道阻挡 %s %s" % [dest, player.position])
+					Input.action_release("move_forward")
+					return
+			if absf(dest.y) == 376:
+				await capture("snow_trail" if north else "sand_trail")
+		Input.action_release("move_forward")
+		print("Trek north=", north, " seconds=", (Engine.get_physics_frames() - start) / 60.0, " airborne=", air)
+		check(air < 8, "驿道贴地")
+	game.day_night_cycle.jump_to_day_hour(1, 8.0)

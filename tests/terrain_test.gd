@@ -175,5 +175,9 @@ func _run() -> void:
 		if game.survival_stats.health < hp:
 			break
 	check(game.survival_stats.health < hp, "野狗能沿坡追击并近身攻击")
+	if graphics:
+		game.queue_free()
+		await process_frame
+		await create_timer(0.5, true, false, true).timeout
 	print("Terrain ", "FAILED" if failed else "PASSED")
 	quit(1 if failed else 0)

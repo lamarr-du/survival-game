@@ -215,7 +215,9 @@ func _physics_process(delta: float) -> void:
 	if player != null and shelter != null and shelter.has_method("is_point_inside_interior"):
 		player_indoors = bool(shelter.is_point_inside_interior(player.global_position))
 
-	if player != null and not player_indoors and not player_in_shield:
+	# 远征时留在庇护所战场。已经咬到身边的野狗仍会追击。
+	var near_hunt := player != null and (player.position.length() < 100 or position.distance_to(player.position) < 26)
+	if near_hunt and not player_indoors and not player_in_shield:
 		state = State.CHASE_PLAYER
 		_process_chase_player(delta, player)
 	elif shield_active and shield != null:

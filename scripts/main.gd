@@ -23,6 +23,7 @@ var save_prefix := WORLD_PREFIX
 var display_path := "user://region_9527_display.cfg"
 var _save_elapsed := 0.0
 var _fallback := false
+var expedition := preload("res://scripts/world/expedition.gd").new()
 var world_builder: WorldBuilderScript
 var day_night_cycle: DayNightCycleScript
 var shelter_manager: Node3D
@@ -82,6 +83,8 @@ func _ready() -> void:
 
 	# 同步首帧昼夜时钟、庇护所状态、安全区、生理数值、背包、手持装备与 9527 号区域频道
 	add_child(Feedback.new())
+	add_child(expedition)
+	expedition.setup(self)
 	if not data.is_empty():
 		RunSave.restore(self, data)
 	day_night_cycle.sync_initial_state()
