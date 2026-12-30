@@ -35,6 +35,7 @@ func _run() -> void:
 	current_scene = game
 	player = game.player
 	await _water()
+	await _sites()
 	print("Exploration ", "FAILED" if failed else "PASSED")
 	quit(1 if failed else 0)
 
@@ -74,3 +75,28 @@ func _water() -> void:
 			break
 	check(dog.position.x < -68, "野狗过桥 %s" % dog.position)
 	dog.queue_free()
+
+
+func _sites() -> void:
+	var world: Node = game.world_builder
+	for id: String in Land.Sites.SITES:
+		var p: Vector2 = Land.Sites.SITES[id][0]
+		await pose(p.x, p.y + 7, 0, 0.25 if id == "tower" else -0.06)
+		await capture(id)
+		await pose(p.x, p.y + 3.9, 0, -0.10 if id == "tower" else -0.53)
+		if id == "tower":
+			check(player.try_interact(), "登塔")
+			await physics_frame
+			check(player.position.y > Land.altitude(p.x, p.y) + 6, "站上塔顶")
+		var stats: Node = game.survival_stats
+		var goods: Dictionary = Land.Sites.SITES[id][2]
+		var item: String = goods.keys()[0]
+		var before: int = stats.get_item_count(item)
+		check(player.try_interact() and world.discoveries.has(id), "搜寻 " + id)
+		check(player.try_interact() and stats.get_item_count(item) == before + goods[item], "不可重复领取 " + id)
+		check(game.chat_channel.has_message_containing(Land.Sites.SITES[id][3]), "频道线索 " + id)
+		if id == "tower":
+			player.rotation.y = PI
+			check(player.try_interact() and player.position.y < Land.altitude(p.x, p.y) + 1, "下塔")
+	var data: Dictionary = game.RunSave.capture(game)
+	check(data.discoveries.size() == 3, "保存已搜寻地点")

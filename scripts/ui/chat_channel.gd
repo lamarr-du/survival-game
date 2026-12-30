@@ -289,10 +289,15 @@ func _on_endless_mode_entered() -> void:
 	])
 
 
+func field_note(site: String, hint: String) -> void:
+	_push_message_now(site, hint, "system")
+
+
 func _trigger_day1_opening_script() -> void:
 	_run_script_once("day1_opening", [
 		{"sender": "系统", "content": "【区域通告】欢迎进入 %s 号迷雾荒原区域，当前存活 %d/%d。前 3 天庇护所享有新手保护罩，出门沿小径走 7 米，右侧蓝色水滴标记处按 E 装水。" % [Config.REGION_CODE, alive_survivors, total_survivors], "type": "system", "delay": 0.0},
 		{"sender": "程序员小陈", "content": "卧槽我刚还在工位改需求，一睁眼怎么出现在一间透风破木屋里了？！", "type": "player", "delay": 1.4},
+		{"sender": "巡山员", "content": "木屋西边过木桥，沿湖西岸找猎人小屋。双峰东侧那座塔还能爬，木梯前按 E。", "type": "player", "delay": 9.0},
 		{"sender": "修车老周", "content": "都别慌！先拿手里那把生锈手斧砍树采石攒基础物资，白天的小白兔和小鸡能追打弄点肉，上午十点、下午两点林子里还会补一批，记得天黑前回屋！", "type": "player", "delay": 3.0},
 	])
 

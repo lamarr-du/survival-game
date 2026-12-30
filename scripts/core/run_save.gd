@@ -42,7 +42,7 @@ static func capture(game: Node) -> Dictionary:
 		"world": _fields(w, WORLD), "level": cabin.current_level, "hp": cabin.current_durability,
 		"door": door != null and door.is_door_open, "position": player.position,
 		"yaw": player.rotation.y, "pitch": player._pitch_rad, "velocity": player.velocity,
-		"resources": [], "animals": [], "monsters": [],
+		"discoveries": w.discoveries, "resources": [], "animals": [], "monsters": [],
 	}
 	for group: Node in [w.get_trees_root(), w.get_rocks_root(), w.get_iron_ores_root()]:
 		for item: Node in group.get_children():
@@ -87,6 +87,7 @@ static func restore(game: Node, data: Dictionary) -> void:
 
 static func _restore_world(w: Node, data: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
+	w.discoveries = data.get("discoveries", {}).duplicate()
 	for item: Dictionary in data.resources:
 		rng.state = item.state
 		var p := Vector3(item.pos.x, 0, item.pos.z)

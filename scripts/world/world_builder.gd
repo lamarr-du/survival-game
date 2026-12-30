@@ -12,6 +12,8 @@ const Landscape = preload("res://scripts/assets/landscape.gd")
 const G = preload("res://scripts/assets/geometry.gd")
 
 var restoring := false
+var discoveries: Dictionary = {}
+var landmarks := Landscape.Sites.new()
 var _ground_body: StaticBody3D
 var _trees_root: Node3D
 var _rocks_root: Node3D
@@ -146,6 +148,8 @@ func _build_ground() -> void:
 	Landscape.ground(_ground_body)
 	Landscape.crags(_ground_body)
 	Landscape.River.build(_ground_body)
+	add_child(landmarks)
+	landmarks.build(Landscape)
 	for side in 4:
 		var wall := CollisionShape3D.new()
 		var box := BoxShape3D.new()
@@ -749,6 +753,11 @@ func _on_forest_time(day: int, hour: float, phase: String) -> void:
 
 func populate_outer_forest() -> void:
 	# 新开局按外圈配额布置，内圈保留独立的首日资源。
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Config.WORLD_LAYOUT_SEED + 701
+	for ore: Vector2 in Landscape.Sites.ORES:
+		_regen_serial += 1
+		_iron_ores_root.add_child(_create_gatherable_iron_ore(_regen_serial, Vector3(ore.x, 0, ore.y), rng))
 	_replenish(0, 0, 1.0, true)
 	_spawned_tree_count = _trees_root.get_child_count()
 	_spawned_rock_count = _rocks_root.get_child_count()
@@ -775,14 +784,6 @@ func _replenish(day: int, hour: int, ratio: float, outer_only := false) -> void:
 		Config.WORLD_RABBIT_COUNT - rabbits,
 		Config.WORLD_CHICKEN_COUNT - (animals.size() - rabbits),
 	]
-	if outer_only:
-		missing = [
-			Config.WORLD_TREE_COUNT - Config.NEAR_WORLD_TREE_COUNT,
-			Config.WORLD_ROCK_COUNT - Config.NEAR_WORLD_ROCK_COUNT,
-			Config.WORLD_IRON_ORE_COUNT - Config.NEAR_WORLD_IRON_ORE_COUNT,
-			Config.WORLD_RABBIT_COUNT - Config.NEAR_WORLD_RABBIT_COUNT,
-			Config.WORLD_CHICKEN_COUNT - Config.NEAR_WORLD_CHICKEN_COUNT,
-		]
 	var spacing := [Config.WORLD_TREE_MIN_SPACING, Config.WORLD_ROCK_MIN_SPACING,
 		Config.WORLD_IRON_MIN_SPACING, 2.4, 2.4]
 	var min_radius := [Config.WORLD_TREE_MIN_DIST, Config.WORLD_ROCK_MIN_DIST,
