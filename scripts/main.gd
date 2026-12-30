@@ -18,8 +18,8 @@ const HudBuilderScript = preload("res://scripts/ui/hud_builder.gd")
 const PauseMenu = preload("res://scripts/ui/pause_menu.gd")
 const RunSave = preload("res://scripts/core/run_save.gd")
 # 独立槽位保留原林地存档；画质与全屏设置继续沿用。
-const HILLS_PREFIX := "user://region_9527_hills_"
-var save_prefix := HILLS_PREFIX
+const WORLD_PREFIX := "user://region_9527_wilds_"
+var save_prefix := WORLD_PREFIX
 var display_path := "user://region_9527_display.cfg"
 var _save_elapsed := 0.0
 var _fallback := false
@@ -106,7 +106,7 @@ func _start_session() -> Dictionary:
 		var pending: Dictionary = tree.get_meta("next_run")
 		tree.remove_meta("next_run")
 		save_prefix = pending.prefix
-		if save_prefix != HILLS_PREFIX:
+		if save_prefix != WORLD_PREFIX:
 			display_path = save_prefix + "display.cfg"
 		_fallback = pending.fallback
 		return pending.data

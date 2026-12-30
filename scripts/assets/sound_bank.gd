@@ -23,6 +23,7 @@ const VOICES := {
 	"step": [0.18, 107, 51, 0.14, 0.91, 5.2, 0.17],
 	"call": [1.06, 154, 97, 0.32, 0.54, 2.2, 0.13],
 	"bird": [0.45, 1480, 1990, 0.07, 0.014, 1.9, 0.09],
+	"cascade": [3.2, 0, 0, 0.0, 0.85, 0.0, 0.35],
 	"wind": [3.8, 51, 46, 0.015, 1.0, 0.0, 0.033],
 	"fire": [2.9, 76, 62, 0.012, 0.52, 0.0, 0.13]
 }
@@ -84,7 +85,7 @@ static func clip(cue: String) -> AudioStreamWAV:
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
 	wav.mix_rate = RATE
 	wav.data = samples
-	if wind or fire:
+	if wind or fire or cue == "cascade":
 		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		wav.loop_end = count
 	cache[cue] = wav

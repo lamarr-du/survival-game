@@ -14,6 +14,7 @@ const HAND_REST_POS: Vector3 = Vector3(0.421, -0.282, -0.53)
 const HAND_REST_ROT_DEG: Vector3 = Vector3(-4.0, -13.0, -10.0)
 const MAX_STATION_INTERACT_DIST: float = 3.4
 
+var _wading := false
 var _near_ridge := false
 var _last_ground := Vector3(0, 0.05, 0)
 var _head_pivot: Node3D
@@ -502,6 +503,13 @@ func _physics_process(delta: float) -> void:
 		if wish_dir.length_squared() > 0.0001:
 			wish_dir = wish_dir.normalized()
 
+	var wet := Landscape.River.wading(position)
+	if wet != _wading:
+		_wading = wet
+		if wet:
+			EventBus.toast_requested.emit("涉水减速 · 浅滩有白石，深水请绕行木桥", "info")
+	if wet:
+		wish_dir *= 0.6
 	var accel: float = Config.PLAYER_GROUND_ACCEL if is_on_floor() else Config.PLAYER_AIR_ACCEL
 	var blend: float = clampf(accel * delta, 0.0, 1.0)
 	velocity.x = lerpf(velocity.x, wish_dir.x * Config.PLAYER_MOVE_SPEED, blend)

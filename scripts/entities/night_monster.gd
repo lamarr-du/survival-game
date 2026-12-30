@@ -4,6 +4,7 @@ extends CharacterBody3D
 ## 碰撞层 Layer 5（enemy），碰撞掩码含 Layer 1（world）、Layer 2（player）与 Layer 6（shield_barrier）。
 ## 夜晚暗雾中带两颗暗红自发光眼珠；支持追击玩家、被保护罩阻拦徘徊、Day 4+ 攻屋破防、火把击退硬直与天亮撤离。
 
+const River = preload("res://scripts/world/river.gd")
 const Config = preload("res://scripts/core/game_config.gd")
 
 enum State {
@@ -230,7 +231,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _process_chase_player(delta: float, player: Node3D) -> void:
-	var to_player := Vector3(player.global_position.x - global_position.x, 0.0, player.global_position.z - global_position.z)
+	var to_player := River.waypoint(position, player.position) - position
+	to_player.y = 0.0
 	var dist: float = to_player.length()
 	var reach := global_position.distance_to(player.global_position)
 	if dist > 0.01:
@@ -304,6 +306,7 @@ func _process_shelter_assault(delta: float, shelter: Node3D) -> void:
 		state = State.APPROACH_SHELTER
 		var target_ring_r: float = outer_half + 0.55
 		var target_pos := Vector3(cos(_approach_angle) * target_ring_r, 0.0, sin(_approach_angle) * target_ring_r)
+		target_pos = River.waypoint(position, target_pos)
 		var to_target := Vector3(target_pos.x - global_position.x, 0.0, target_pos.z - global_position.z)
 		if to_target.length_squared() < 0.1:
 			to_target = Vector3(-global_position.x, 0.0, -global_position.z)

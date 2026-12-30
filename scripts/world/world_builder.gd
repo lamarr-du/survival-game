@@ -145,6 +145,7 @@ func _build_ground() -> void:
 
 	Landscape.ground(_ground_body)
 	Landscape.crags(_ground_body)
+	Landscape.River.build(_ground_body)
 	for side in 4:
 		var wall := CollisionShape3D.new()
 		var box := BoxShape3D.new()
