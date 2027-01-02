@@ -38,10 +38,10 @@ static func region(p: Vector2) -> String:
 
 
 static func trail(p: Vector2) -> float:
-	var n := absf(p.x - 19 * sin((p.y + 192) / 28))
-	var ew := absf(p.y - 13 * sin((absf(p.x) - 192) / 26))
-	var south := absf(absf(p.x) - (p.y * 0.68 + 15 * sin(p.y / 35)))
-	return minf(ew, minf(n, south))
+	var n := maxf(absf(p.x - 19 * sin((p.y + 192) / 28)), p.y + 180.0)
+	var ew := maxf(absf(p.y - 13 * sin((absf(p.x) - 192) / 26)), 180.0 - absf(p.x))
+	var se := maxf(absf(p.x - (p.y * 0.68 + 15 * sin(p.y / 35))), maxf(180.0 - p.y, -p.x))
+	return minf(ew, minf(n, se))
 
 
 static func _raw(x: float, z: float) -> float:

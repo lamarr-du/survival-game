@@ -79,6 +79,11 @@ func _run() -> void:
 	check(game.player.is_on_floor() and game.player.position.distance_to(low) < 0.3, "低地读档后留在原地")
 	check(trees.get_child_count() == Config.WORLD_TREE_COUNT - 1, "丘陵读档保留已采集缺口")
 	check(trees.get_node_or_null("Pine_01") == null and world.get_day_animals().size() == 32, "读档不恢复旧树")
+	var phases := {}
+	for animal: Node3D in world.get_day_animals():
+		if animal.habitat == Vector2.ZERO:
+			phases[snappedf(animal._rig.clock, 0.05)] = true
+	check(phases.size() > 4, "读档保留普通动物独立步态相位")
 	game.restart_run()
 	await scene_changed
 	game = current_scene

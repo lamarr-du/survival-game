@@ -43,13 +43,21 @@ static func _prepare_grid() -> void:
 			for step in range(WIDTH - 2, -1, -1):
 				var k: int = base + step * axis
 				heights[k] = minf(heights[k], heights[k + axis] + 0.58)
-	for route: Array in [Terrain.TRAIL, Terrain.CLIMB, Terrain.VALLEY, River.APPROACH, River.SHORTCUT, Sites.WEST, Sites.RIDGE]:
+	for route: Array in [
+		Terrain.TRAIL, Terrain.CLIMB, Terrain.VALLEY,
+		Terrain.NORTH_LINK, Terrain.WEST_LINK, Terrain.EAST_LINK, Terrain.SOUTHEAST_LINK, Terrain.SOUTH_BRIDGE_LINK,
+		River.APPROACH, River.SHORTCUT, Sites.WEST, Sites.RIDGE,
+	]:
 		for i in range(1, route.size()):
 			var a: Vector2 = route[i - 1]
 			var b: Vector2 = route[i]
 			var bounds := Rect2(a, b - a).abs().grow(6)
-			for z in range(int(bounds.position.y), int(bounds.end.y) + 1):
-				for x in range(int(bounds.position.x), int(bounds.end.x) + 1):
+			var z0 := maxi(-CORE, int(floorf(bounds.position.y)))
+			var z1 := mini(CORE, int(ceilf(bounds.end.y)))
+			var x0 := maxi(-CORE, int(floorf(bounds.position.x)))
+			var x1 := mini(CORE, int(ceilf(bounds.end.x)))
+			for z in range(z0, z1 + 1):
+				for x in range(x0, x1 + 1):
 					var k := (z + CORE) * WIDTH + x + CORE
 					var p := Vector2(x, z)
 					roads[k] = minf(roads[k], p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)))
@@ -75,9 +83,12 @@ static func altitude(x: float, z: float) -> float:
 
 static func road_distance(p: Vector2) -> float:
 	_prepare_grid()
-	if maxf(absf(p.x), absf(p.y)) > 185:
+	var edge := maxf(absf(p.x), absf(p.y))
+	if edge >= CORE:
 		return Regions.trail(p)
-	return _sample(roads, p.x, p.y)
+	if edge <= 184.0:
+		return _sample(roads, p.x, p.y)
+	return lerpf(_sample(roads, p.x, p.y), Regions.trail(p), smoothstep(184.0, float(CORE), edge))
 
 
 static func can_place(p: Vector2) -> bool:

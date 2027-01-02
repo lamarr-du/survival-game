@@ -108,7 +108,10 @@ static func _restore_world(w: Node, data: Dictionary) -> void:
 	w._spawned_rock_count = w.get_rocks_root().get_child_count()
 	w._spawned_iron_ore_count = w.get_iron_ores_root().get_child_count()
 	for entry: Dictionary in data.animals:
-		var animal: Node = w._create_day_animal(entry.animal_level, entry.name, entry.habitat, 1)
+		var pos3: Vector3 = entry.position
+		var spawn_xz: Vector2 = entry.habitat if entry.habitat != Vector2.ZERO else Vector2(pos3.x, pos3.z)
+		var animal: Node = w._create_day_animal(entry.animal_level, entry.name, spawn_xz, 1)
+		animal.position = pos3
 		w.get_animals_root().add_child(animal)
 		_apply(animal, ANIMAL, entry)
 		animal._rng.state = entry.rng

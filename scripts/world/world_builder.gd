@@ -79,6 +79,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if EventBus.time_updated.is_connected(_on_forest_time):
+		EventBus.time_updated.disconnect(_on_forest_time)
 	if EventBus.day_started.is_connected(_on_day_started):
 		EventBus.day_started.disconnect(_on_day_started)
 	if EventBus.phase_changed.is_connected(_on_phase_changed):
@@ -511,7 +513,17 @@ func _process(delta: float) -> void:
 	_pending_night_spawns = remaining
 
 
+func _is_player_remote() -> bool:
+	var parent := get_parent()
+	if parent == null or not ("player" in parent) or parent.player == null:
+		return false
+	var p: Vector3 = parent.player.position
+	return Vector2(p.x, p.z).length() > Config.REMOTE_CAMP_DIST
+
+
 func _spawn_patrol(interval: int) -> void:
+	if _is_player_remote():
+		return
 	var day: int = get_parent().day_night_cycle.current_day
 	var cap := 5 if day <= 3 else (6 if day == 4 else 7)
 	var active := get_night_monsters()
@@ -685,7 +697,10 @@ func _schedule_night_monster_wave(day: int) -> void:
 		delayed_levels = [1]
 	else:
 		immediate_levels = [1, 1, 2]
-		delayed_levels = [1, 2]
+		if _is_player_remote():
+			delayed_levels = [1]
+		else:
+			delayed_levels = [1, 2]
 
 	var mult: float = Config.get_endless_stat_multiplier(day) if _is_endless_mode else 1.0
 	var used_angles: Array[float] = []

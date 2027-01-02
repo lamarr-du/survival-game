@@ -297,7 +297,8 @@ func _process_shelter_assault(delta: float, shelter: Node3D) -> void:
 		if to_center.length_squared() > 0.001:
 			_face_direction(to_center.normalized(), delta, 10.0)
 		if _attack_timer <= 0.0:
-			_attack_timer = attack_cooldown
+			var remote := _player_ref != null and _player_ref.position.length() > Config.REMOTE_CAMP_DIST
+			_attack_timer = attack_cooldown * (Config.REMOTE_ASSAULT_COOLDOWN_MULT if remote else 1.0)
 			_play_lunge_feedback()
 			if shelter.has_method("apply_monster_attack"):
 				var damage: int = shelter.apply_monster_attack(shelter_attack, display_name)

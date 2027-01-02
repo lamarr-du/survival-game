@@ -81,7 +81,15 @@ func _tower(g: RefCounted, body: StaticBody3D) -> void:
 		for side: int in [-1, 1]:
 			g.rod(Vector3(1.7 * x, 0, side * 1.7), Vector3(1.7 * x, 6.7, -side * 1.7), 0.1, 0.13, P.PLANK[0])
 		g.box(Vector3(x * 1.8, 7.92, 0), Vector3(0.15, 0.18, 4), P.TRIM)
+		g.box(Vector3(x * 1.8, 7.46, 0), Vector3(0.13, 0.14, 3.8), P.PLANK[1])
+		block(body, Vector3(x * 1.8, 7.52, 0), Vector3(0.18, 1.08, 4.0))
+		g.box(Vector3(x * 1.25, 7.92, 1.8), Vector3(1.2, 0.18, 0.15), P.TRIM)
+		g.box(Vector3(x * 1.25, 7.46, 1.8), Vector3(1.2, 0.14, 0.13), P.PLANK[1])
+		block(body, Vector3(x * 1.25, 7.52, 1.8), Vector3(1.2, 1.08, 0.18))
 		g.box(Vector3(x * 0.46, 3.8, 2.01), Vector3(0.12, 8.4, 0.16), P.PLANK[1])
+	g.box(Vector3(0, 7.92, -1.8), Vector3(3.75, 0.18, 0.15), P.TRIM)
+	g.box(Vector3(0, 7.46, -1.8), Vector3(3.55, 0.14, 0.13), P.PLANK[1])
+	block(body, Vector3(0, 7.52, -1.8), Vector3(3.8, 1.08, 0.18))
 	for i in 19:
 		g.box(Vector3(0, 0.25 + i * 0.38, 2.06), Vector3(1, 0.1, 0.14), P.PLANK[2])
 	g.box(Vector3(0, 6.85, 0), Vector3(4, 0.3, 4), P.PLANK[0])
@@ -94,7 +102,9 @@ func _tower(g: RefCounted, body: StaticBody3D) -> void:
 
 func _climb(player: Node3D, body: StaticBody3D, up: bool) -> bool:
 	var offset := Vector3(0, 7.04, 1.1) if up else Vector3(0, 0.12, 3.1)
-	player.restore_pose(body.position + offset, 0, -0.42, Vector3.ZERO)
+	var yaw := 0.0 if up else PI
+	var pitch := -0.42 if up else -0.12
+	player.restore_pose(body.position + offset, yaw, pitch, Vector3.ZERO)
 	return true
 
 

@@ -1277,6 +1277,27 @@ func _add_tool_storage(stats: Node) -> void:
 
 
 func _add_kit_recipes() -> void:
+	var coat_card := _create_modal_row_panel()
+	var coat_row := HBoxContainer.new()
+	coat_card.add_child(coat_row)
+	_modal_content_box.add_child(coat_card)
+	var coat_info := VBoxContainer.new()
+	coat_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	coat_row.add_child(coat_info)
+	coat_info.add_child(_create_status_label("CoatName", "保暖衣", P.GOLD, 16))
+	coat_info.add_child(_create_status_label("CoatEffect", "永久御寒装备  ·  北境雪岭不再失温（屋内也可按 V 缝制）", P.TEXT, 14))
+	var coat_costs := HBoxContainer.new()
+	coat_costs.add_theme_constant_override("separation", 12)
+	coat_info.add_child(coat_costs)
+	_append_cost_badges(coat_costs, Config.WARM_COAT_COST)
+	var coat_reason: String = _crafting_system.coat_requirement()
+	var make_coat := _create_action_button("缝制并穿戴" if coat_reason.is_empty() else coat_reason, P.ACTIVE, coat_reason.is_empty())
+	make_coat.name = "Craft_warm_coat"
+	make_coat.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	make_coat.custom_minimum_size = Vector2(159, 38)
+	make_coat.pressed.connect(_crafting_system.craft_coat)
+	coat_row.add_child(make_coat)
+
 	for id: String in Config.FIELD_KITS:
 		var kit: Dictionary = Config.FIELD_KITS[id]
 		var card := _create_modal_row_panel()
@@ -1779,6 +1800,9 @@ func _update_stat_bar(bar: ProgressBar, lbl: Label, value: float, max_val: float
 
 func _on_inventory_changed(inventory: Dictionary) -> void:
 	var uses: Array[String] = []
+	var stats: Node = _crafting_system.get_survival_stats() if _crafting_system != null else null
+	if stats != null and bool(stats.coat):
+		uses.append("保暖衣  ·  已穿戴")
 	for id: String in Config.FIELD_KITS:
 		var count := int(inventory.get(id, 0))
 		if count > 0:

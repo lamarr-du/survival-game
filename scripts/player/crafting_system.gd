@@ -129,6 +129,22 @@ func craft_kit(id: String) -> bool:
 	return true
 
 
+func coat_requirement() -> String:
+	if not _can_manage_gear():
+		return "需在屋内工作台"
+	if _survival_stats.coat:
+		return "已穿戴"
+	if not _survival_stats.has_items(Config.WARM_COAT_COST):
+		return "材料不足"
+	return ""
+
+
+func craft_coat() -> bool:
+	if not coat_requirement().is_empty():
+		return false
+	return _survival_stats.sew_coat(true)
+
+
 func can_craft_tool(tool_id: String) -> Dictionary:
 	if not Config.TOOLS.has(tool_id):
 		return {"ok": false, "reason": "未知配方", "owned": false, "locked": true, "cost": {}}
