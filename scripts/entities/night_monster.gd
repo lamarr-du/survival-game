@@ -4,6 +4,7 @@ extends CharacterBody3D
 ## 碰撞层 Layer 5（enemy），碰撞掩码含 Layer 1（world）、Layer 2（player）与 Layer 6（shield_barrier）。
 ## 夜晚暗雾中带两颗暗红自发光眼珠；支持追击玩家、被保护罩阻拦徘徊、Day 4+ 攻屋破防、火把击退硬直与天亮撤离。
 
+const River = preload("res://scripts/world/river.gd")
 const Config = preload("res://scripts/core/game_config.gd")
 
 enum State {
@@ -114,6 +115,8 @@ func _exit_tree() -> void:
 
 
 func _configure_collision() -> void:
+	floor_snap_length = 0.32
+	floor_constant_speed = true
 	collision_layer = 0
 	collision_mask = 0
 	# Layer 5（enemy）：被玩家近战检测，被保护罩 Layer 6 拦截
@@ -129,10 +132,12 @@ func _build_body() -> void:
 
 	var col := CollisionShape3D.new()
 	col.name = "MonsterHitbox"
-	var box := BoxShape3D.new()
-	box.size = Vector3(0.90, 1.05, 1.24) * body_scale
-	col.shape = box
-	col.position = Vector3(0.0, box.size.y * 0.5, 0.0)
+	# 圆底沿斜坡网格滑行，避免方盒前缘在三角形接缝处被判作撞墙。
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.45 * body_scale
+	capsule.height = 1.05 * body_scale
+	col.shape = capsule
+	col.position = Vector3.UP * capsule.height * 0.5
 	add_child(col)
 
 	_visual_root = Node3D.new()
@@ -210,7 +215,9 @@ func _physics_process(delta: float) -> void:
 	if player != null and shelter != null and shelter.has_method("is_point_inside_interior"):
 		player_indoors = bool(shelter.is_point_inside_interior(player.global_position))
 
-	if player != null and not player_indoors and not player_in_shield:
+	# 远征时留在庇护所战场。已经咬到身边的野狗仍会追击。
+	var near_hunt := player != null and (player.position.length() < 100 or position.distance_to(player.position) < 26)
+	if near_hunt and not player_indoors and not player_in_shield:
 		state = State.CHASE_PLAYER
 		_process_chase_player(delta, player)
 	elif shield_active and shield != null:
@@ -219,26 +226,32 @@ func _physics_process(delta: float) -> void:
 	elif shelter != null:
 		_process_shelter_assault(delta, shelter)
 
-	if state != State.APPROACH_SHELTER:
+	if state != State.APPROACH_SHELTER and state != State.CHASE_PLAYER:
 		_blocked_time = 0.0
 		_detour_time = 0.0
 	move_and_slide()
 
 
 func _process_chase_player(delta: float, player: Node3D) -> void:
-	var to_player := Vector3(player.global_position.x - global_position.x, 0.0, player.global_position.z - global_position.z)
+	var to_player := River.waypoint(position, player.position) - position
+	to_player.y = 0.0
 	var dist: float = to_player.length()
+	var reach := global_position.distance_to(player.global_position)
 	if dist > 0.01:
-		var dir: Vector3 = to_player / dist
+		var dir := _approach_direction(to_player / dist, delta)
 		_face_direction(dir, delta, 10.0)
-		if dist > PLAYER_ATTACK_RANGE * 0.82:
+		if reach > PLAYER_ATTACK_RANGE * 0.82:
 			velocity.x = lerpf(velocity.x, dir.x * move_speed, clampf(9.0 * delta, 0.0, 1.0))
 			velocity.z = lerpf(velocity.z, dir.z * move_speed, clampf(9.0 * delta, 0.0, 1.0))
 		else:
 			velocity.x = lerpf(velocity.x, 0.0, clampf(12.0 * delta, 0.0, 1.0))
 			velocity.z = lerpf(velocity.z, 0.0, clampf(12.0 * delta, 0.0, 1.0))
 
-	if dist <= PLAYER_ATTACK_RANGE and _attack_timer <= 0.0:
+	if reach <= PLAYER_ATTACK_RANGE and _attack_timer <= 0.0:
+		var bite := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 0.65,
+			player.global_position + Vector3.UP * 0.8, 1 << (Config.LAYER_WORLD - 1))
+		if not get_world_3d().direct_space_state.intersect_ray(bite).is_empty():
+			return
 		_attack_timer = attack_cooldown
 		_play_lunge_feedback()
 		if player.has_method("apply_monster_damage"):
@@ -295,6 +308,7 @@ func _process_shelter_assault(delta: float, shelter: Node3D) -> void:
 		state = State.APPROACH_SHELTER
 		var target_ring_r: float = outer_half + 0.55
 		var target_pos := Vector3(cos(_approach_angle) * target_ring_r, 0.0, sin(_approach_angle) * target_ring_r)
+		target_pos = River.waypoint(position, target_pos)
 		var to_target := Vector3(target_pos.x - global_position.x, 0.0, target_pos.z - global_position.z)
 		if to_target.length_squared() < 0.1:
 			to_target = Vector3(-global_position.x, 0.0, -global_position.z)
@@ -317,8 +331,10 @@ func _approach_direction(forward: Vector3, delta: float) -> Vector3:
 		_blocked_time = 0.0
 		for i in get_slide_collision_count():
 			var hit := get_slide_collision(i)
-			var obstacle := hit.get_collider() as Gatherable
-			if obstacle == null:
+			var obstacle := hit.get_collider() as StaticBody3D
+			if obstacle == null or (not obstacle is Gatherable and state != State.CHASE_PLAYER):
+				continue
+			if hit.get_normal().y > cos(floor_max_angle):
 				continue
 			var tangent := Vector3.UP.cross(hit.get_normal()).normalized()
 			if tangent.is_zero_approx():

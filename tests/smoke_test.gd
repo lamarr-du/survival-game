@@ -433,6 +433,9 @@ func _run_all_tests() -> void:
 		_assert_true(animal.get_collision_mask_value(Config.LAYER_WORLD), "白天生物必须与 Layer 1 world 碰撞")
 		var animal_dist_xz: float = Vector2(animal.global_position.x, animal.global_position.z).length()
 		_assert_true(animal_dist_xz > Config.SHIELD_RADIUS + 0.5, "白天生物不应进入保护罩内部")
+		if animal.habitat != Vector2.ZERO:
+			_assert_true(animal.display_name in ["Lv1 雪兔", "Lv2 沙鸡"], "区域动物名称")
+			continue
 		if animal.animal_level == 1:
 			_assert_eq(animal.display_name, "Lv1 小白兔", "Lv1 白天生物显示名必须为 Lv1 小白兔")
 			rabbits.append(animal)
@@ -1159,9 +1162,9 @@ func _check_presentation(world: Node3D, shield: Node3D, player: CharacterBody3D)
 	var surface := ground.get_node_or_null("GroundCollision") as CollisionShape3D
 	_assert_true(surface != null and surface.shape is HeightMapShape3D, "林地必须使用与网格同源的高度碰撞")
 	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
-	for xz: Vector2 in [Vector2(69, 11), Vector2(-69, 22), Vector2(5, -69), Vector2(-17, -69)]:
-		var p := Vector3(xz.x, 0.0, xz.y)
-		var ray := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 10, p + Vector3.DOWN * 10)
+	for xz: Vector2 in [Vector2(188, 11), Vector2(-188, 22), Vector2(5, -188), Vector2(-17, -188)]:
+		var p := Vector3(xz.x, landscape.altitude(xz.x, xz.y), xz.y)
+		var ray := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 2, p + Vector3.DOWN * 2, 1)
 		var hit := space.intersect_ray(ray)
 		_assert_true(hit.get("collider") == ground, "林地边缘未检测到地面 %s" % xz)
 		if not hit.is_empty():

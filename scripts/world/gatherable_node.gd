@@ -77,6 +77,7 @@ func _ensure_visual_root() -> Node3D:
 
 func register_visual_mesh(mesh_inst: MeshInstance3D) -> void:
 	if mesh_inst != null and not _mesh_instances.has(mesh_inst):
+		mesh_inst.visibility_range_end = 192.0 if node_type == "tree" else 100.0
 		_mesh_instances.append(mesh_inst)
 
 

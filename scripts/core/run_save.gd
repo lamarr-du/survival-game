@@ -1,9 +1,9 @@
 extends RefCounted
 ## 仅保存明确列出的逻辑状态。场景、材质、碰撞和信号由新场景重建。
 const Config = preload("res://scripts/core/game_config.gd")
-const VERSION := 1
+const VERSION := 2
 const CLOCK := ["current_day", "day_elapsed_hours", "current_phase", "is_endless_mode", "has_won_main_goal"]
-const STATS := ["health", "hunger", "thirst", "equipped_tool_id", "owned_tools", "inventory",
+const STATS := ["stamina", "exhausted", "coat", "cold", "health", "hunger", "thirst", "equipped_tool_id", "owned_tools", "inventory",
 	"monsters_killed", "bosses_killed", "total_wood_gathered"]
 const CHAT := ["alive_survivors", "_message_history", "_queued_messages", "_triggered_scripts",
 	"_is_endless_mode", "_has_reacted_upgrade", "_has_reacted_blocked", "_has_reacted_shield_expired"]
@@ -11,7 +11,7 @@ const WORLD := ["_regen_serial", "_pending_night_spawns", "_is_night_spawning_ac
 	"_monster_serial", "_is_endless_mode", "_tide_active", "_tide_day", "_tide_wave_index",
 	"_tide_in_break", "_tide_break_timer", "_tide_wave_elapsed", "_tide_stat_multiplier"]
 const CREATURE := ["position", "rotation", "velocity", "current_health", "state"]
-const ANIMAL := CREATURE + ["animal_level", "_move_dir", "_state_timer", "_hop_timer", "_zigzag_timer",
+const ANIMAL := CREATURE + ["habitat", "animal_level", "_move_dir", "_state_timer", "_hop_timer", "_zigzag_timer",
 	"_flee_min_timer", "_current_flee_speed", "_zigzag_angle_rad", "_last_threat_pos", "_has_threat_pos"]
 const MONSTER := CREATURE + ["monster_level", "max_health", "shelter_attack", "player_attack",
 	"_attack_timer", "_shield_bump_timer", "_patrol_orbit_sign", "_approach_angle", "_blocked_time",
@@ -42,7 +42,7 @@ static func capture(game: Node) -> Dictionary:
 		"world": _fields(w, WORLD), "level": cabin.current_level, "hp": cabin.current_durability,
 		"door": door != null and door.is_door_open, "position": player.position,
 		"yaw": player.rotation.y, "pitch": player._pitch_rad, "velocity": player.velocity,
-		"resources": [], "animals": [], "monsters": [],
+		"journey": game.expedition.progress, "discoveries": w.discoveries, "resources": [], "animals": [], "monsters": [],
 	}
 	for group: Node in [w.get_trees_root(), w.get_rocks_root(), w.get_iron_ores_root()]:
 		for item: Node in group.get_children():
@@ -83,10 +83,12 @@ static func restore(game: Node, data: Dictionary) -> void:
 	game.player.restore_pose(data.position, data.yaw, data.pitch, data.velocity)
 	game.hud.restore_session(not shield.is_shield_active, data.clock.is_endless_mode)
 	_restore_world(game.world_builder, data)
+	game.expedition.restore(data.journey)
 
 
 static func _restore_world(w: Node, data: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
+	w.discoveries = data.get("discoveries", {}).duplicate()
 	for item: Dictionary in data.resources:
 		rng.state = item.state
 		var p := Vector3(item.pos.x, 0, item.pos.z)
@@ -106,7 +108,7 @@ static func _restore_world(w: Node, data: Dictionary) -> void:
 	w._spawned_rock_count = w.get_rocks_root().get_child_count()
 	w._spawned_iron_ore_count = w.get_iron_ores_root().get_child_count()
 	for entry: Dictionary in data.animals:
-		var animal: Node = w._create_day_animal(entry.animal_level, entry.name, Vector2.ZERO, 1)
+		var animal: Node = w._create_day_animal(entry.animal_level, entry.name, entry.habitat, 1)
 		w.get_animals_root().add_child(animal)
 		_apply(animal, ANIMAL, entry)
 		animal._rng.state = entry.rng
@@ -117,11 +119,6 @@ static func _restore_world(w: Node, data: Dictionary) -> void:
 		if monster.is_boss:
 			EventBus.boss_hp_changed.emit(monster.display_name, monster.current_health, monster.max_health, true)
 	_apply(w, WORLD, data.world)
-	if not data.has("map_size"):
-		w.populate_outer_forest()
-		# 旧档在首批刷完后不再累计夜间秒数。
-		if w._is_night_spawning_active and w._pending_night_spawns.is_empty():
-			w._night_elapsed = (data.clock.day_elapsed_hours - 13.0) * Config.NIGHT_DURATION_SEC / 11.0
 	if w._tide_in_break:
 		EventBus.beast_tide_break_updated.emit(w._tide_break_timer, w._tide_wave_index + 1, w._tide_total_waves, true)
 	elif w._tide_active:
@@ -162,9 +159,9 @@ static func read(path: String) -> Dictionary:
 	if digest != _digest(bytes):
 		return {}
 	var data: Variant = bytes_to_var(bytes)
-	if not data is Dictionary or data.get("version") != VERSION:
+	if not data is Dictionary or data.get("version") != VERSION or data.get("map_size") != Config.WORLD_GROUND_SIZE:
 		return {}
-	if not data.has_all(["level", "hp", "door", "position", "yaw", "pitch", "velocity",
+	if not data.has_all(["journey", "level", "hp", "door", "position", "yaw", "pitch", "velocity",
 			"resources", "animals", "monsters", "clock", "stats", "chat", "world"]):
 		return {}
 	if not (data.clock.has_all(CLOCK) and data.stats.has_all(STATS)

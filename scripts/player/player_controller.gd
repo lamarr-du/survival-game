@@ -6,6 +6,7 @@ extends CharacterBody3D
 const Config = preload("res://scripts/core/game_config.gd")
 const SurvivalStatsScript = preload("res://scripts/player/survival_stats.gd")
 
+const Landscape = preload("res://scripts/assets/landscape.gd")
 const P = preload("res://scripts/assets/palette_config.gd")
 const Equipment = preload("res://scripts/assets/equipment.gd")
 const Flame = preload("res://scripts/assets/flame.gd")
@@ -13,6 +14,9 @@ const HAND_REST_POS: Vector3 = Vector3(0.421, -0.282, -0.53)
 const HAND_REST_ROT_DEG: Vector3 = Vector3(-4.0, -13.0, -10.0)
 const MAX_STATION_INTERACT_DIST: float = 3.4
 
+var camp_warmth := false
+var trail_hint := ""
+var _wading := false
 var _near_ridge := false
 var _last_ground := Vector3(0, 0.05, 0)
 var _head_pivot: Node3D
@@ -92,6 +96,8 @@ func set_world_refs(shelter_mgr: Node3D, day_night: Node, hud_ref: CanvasLayer) 
 
 
 func _configure_collision() -> void:
+	floor_snap_length = 0.32
+	floor_constant_speed = true
 	collision_layer = 0
 	collision_mask = 0
 	set_collision_layer_value(Config.LAYER_PLAYER, true)
@@ -122,7 +128,7 @@ func _build_components() -> void:
 	_camera.name = "PlayerCamera"
 	_camera.fov = 75.0
 	_camera.near = 0.05
-	_camera.far = 160.0
+	_camera.far = 800.0
 	_camera.current = true
 	_head_pivot.add_child(_camera)
 
@@ -220,7 +226,7 @@ func _on_ui_modal_toggled(is_open: bool) -> void:
 
 
 func _on_shelter_damaged(raw_atk: int, _actual_dmg: int, _cur_hp: int, _max_hp: int, blocked: bool) -> void:
-	if _is_game_over or _is_victory_open:
+	if _is_game_over or _is_victory_open or position.length() > 25:
 		return
 	if not blocked:
 		if raw_atk >= 24:
@@ -341,6 +347,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _is_modal_open:
 		return
 
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_V:
+		_survival_stats.sew_coat(_is_player_indoors())
+		get_viewport().set_input_as_handled()
+		return
+
 	if event.is_action_pressed("use_water") and not event.is_echo():
 		if _survival_stats != null:
 			_survival_stats.consume_water()
@@ -417,7 +428,8 @@ func _process(delta: float) -> void:
 		_repair_warn_cooldown = maxf(0.0, _repair_warn_cooldown - delta)
 
 	if _hud != null and _shelter_manager != null:
-		_hud.update_home_direction(to_local(_shelter_manager.global_position))
+		var travel := _survival_stats.travel_text(Vector2(position.x, position.z), _day_night_cycle.current_phase == "day", camp_warmth)
+		_hud.update_home_direction(to_local(_shelter_manager.global_position), travel + trail_hint, _survival_stats.stamina)
 	_update_camera_shake(delta)
 	_update_hand_walk_bob(delta)
 	_update_torch_flicker(delta)
@@ -434,6 +446,7 @@ func restore_pose(pos: Vector3, yaw: float, pitch: float, motion: Vector3) -> vo
 	rotation.y = yaw
 	_pitch_rad = pitch
 	_head_pivot.rotation.x = pitch
+	_head_pivot.position.y = Config.PLAYER_EYE_HEIGHT
 	velocity = motion
 	_check_forest_edge()
 	reset_physics_interpolation()
@@ -441,12 +454,12 @@ func restore_pose(pos: Vector3, yaw: float, pitch: float, motion: Vector3) -> vo
 
 func _check_forest_edge() -> void:
 	var distance := maxf(absf(position.x), absf(position.z))
-	if not position.is_finite() or distance > Config.FOREST_LIMIT or position.y < -3.0:
+	if not position.is_finite() or distance > Config.FOREST_LIMIT or position.y < Landscape.altitude(position.x, position.z) - 1.0:
 		position = _last_ground
 		velocity = Vector3.ZERO
 		reset_physics_interpolation()
 		return
-	if is_on_floor() and position.y > -1.0:
+	if is_on_floor():
 		_last_ground = position
 	if distance >= Config.FOREST_LIMIT - 2.5 and not _near_ridge:
 		_near_ridge = true
@@ -455,7 +468,27 @@ func _check_forest_edge() -> void:
 		_near_ridge = false
 
 
+# 用胶囊扫过上、前、下三段，只有脚下确有可站立的低台阶才抬脚。
+func _step_up(motion: Vector3) -> void:
+	var lift := Vector3.UP * 0.28
+	var start := global_transform
+	if test_move(start, lift):
+		return
+	start.origin += lift
+	if test_move(start, motion):
+		return
+	start.origin += motion
+	var hit := KinematicCollision3D.new()
+	if not test_move(start, -lift, hit) or hit.get_normal().y < cos(floor_max_angle):
+		return
+	var rise := lift.y + hit.get_travel().y
+	if rise > 0.01:
+		position.y += rise
+		_head_pivot.position.y = maxf(Config.PLAYER_EYE_HEIGHT - lift.y, _head_pivot.position.y - rise)
+
+
 func _physics_process(delta: float) -> void:
+	_head_pivot.position.y = move_toward(_head_pivot.position.y, Config.PLAYER_EYE_HEIGHT, 2.2 * delta)
 	_check_forest_edge()
 	if _is_game_over or _is_victory_open:
 		velocity.x = 0.0
@@ -478,11 +511,23 @@ func _physics_process(delta: float) -> void:
 		if wish_dir.length_squared() > 0.0001:
 			wish_dir = wish_dir.normalized()
 
+	var wet := Landscape.River.wading(position)
+	var zone := Landscape.Regions.region(Vector2(position.x, position.z))
+	var sprint := not wet and not wish_dir.is_zero_approx() and Input.is_key_pressed(KEY_SHIFT)
+	wish_dir *= _survival_stats.advance_travel(delta, Landscape.Regions.HOME if camp_warmth else zone, _day_night_cycle.current_phase == "day", sprint)
+	if wet != _wading:
+		_wading = wet
+		if wet:
+			EventBus.toast_requested.emit("涉水减速 · 浅滩有白石，深水请绕行木桥", "info")
+	if wet:
+		wish_dir *= 0.6
 	var accel: float = Config.PLAYER_GROUND_ACCEL if is_on_floor() else Config.PLAYER_AIR_ACCEL
 	var blend: float = clampf(accel * delta, 0.0, 1.0)
 	velocity.x = lerpf(velocity.x, wish_dir.x * Config.PLAYER_MOVE_SPEED, blend)
 	velocity.z = lerpf(velocity.z, wish_dir.z * Config.PLAYER_MOVE_SPEED, blend)
 
+	if is_on_floor() and is_on_wall() and velocity.y <= 0 and not wish_dir.is_zero_approx():
+		_step_up(wish_dir * (Config.PLAYER_CAPSULE_RADIUS + 0.04))
 	move_and_slide()
 	_process_indoor_repair(delta)
 	_update_hover_target(false)

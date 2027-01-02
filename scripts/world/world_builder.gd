@@ -12,6 +12,8 @@ const Landscape = preload("res://scripts/assets/landscape.gd")
 const G = preload("res://scripts/assets/geometry.gd")
 
 var restoring := false
+var discoveries: Dictionary = {}
+var landmarks := Landscape.Sites.new()
 var _ground_body: StaticBody3D
 var _trees_root: Node3D
 var _rocks_root: Node3D
@@ -144,10 +146,14 @@ func _build_ground() -> void:
 	_ground_body.set_collision_layer_value(Config.LAYER_WORLD, true)
 
 	Landscape.ground(_ground_body)
+	Landscape.crags(_ground_body)
+	Landscape.River.build(_ground_body)
+	add_child(landmarks)
+	landmarks.build(Landscape)
 	for side in 4:
 		var wall := CollisionShape3D.new()
 		var box := BoxShape3D.new()
-		box.size = Vector3(Config.WORLD_GROUND_SIZE, 24, 2)
+		box.size = Vector3(Config.WORLD_GROUND_SIZE, 256, 2)
 		wall.shape = box
 		wall.rotation.y = side * PI * 0.5
 		wall.position = wall.basis.z * (Config.FOREST_LIMIT + 1.0)
@@ -178,7 +184,7 @@ func _build_trees() -> void:
 		var candidate := Vector2(cos(angle) * dist, sin(angle) * dist)
 
 		# 留出木屋门前（-Z 方向）开阔视野走廊，增强出屋第一印象
-		if candidate.y < -2.0 and candidate.y > -16.0 and absf(candidate.x) < 3.2:
+		if not Landscape.can_place(candidate):
 			continue
 
 		if _is_too_close_to_list(candidate, placed_positions, Config.WORLD_TREE_MIN_SPACING):
@@ -223,7 +229,7 @@ func _create_gatherable_tree(
 	# Preserve the layout RNG stream, including the old crown dimensions.
 	var height := rng.randf_range(2.2, 3.0)
 	var radius := rng.randf_range(1.25, 1.75)
-	var model := G.mount(visual_root, Landscape.pine(index % 4), "pine")
+	var model := G.mount(visual_root, Landscape.pine(index % 4, false, Landscape.Regions.region(Vector2(pos.x, pos.z)) == Landscape.Regions.SNOW), "pine")
 	model.scale = Vector3(radius / 1.5, (trunk_height + height) / 5.2, radius / 1.5)
 	tree.register_visual_mesh(model)
 	return tree
@@ -269,7 +275,7 @@ func _build_gatherable_rocks() -> void:
 		var candidate := Vector2(cos(angle) * dist, sin(angle) * dist)
 
 		# 避开门前紧贴道路中心线
-		if candidate.y < -4.5 and candidate.y > -10.0 and absf(candidate.x) < 2.2:
+		if not Landscape.can_place(candidate):
 			continue
 		if _is_too_close_to_list(candidate, _occupied_positions, Config.WORLD_ROCK_MIN_SPACING):
 			continue
@@ -356,6 +362,8 @@ func _build_gatherable_iron_ores() -> void:
 		var dist: float = rng.randf_range(Config.WORLD_IRON_MIN_DIST, Config.WORLD_IRON_MAX_DIST)
 		var candidate := Vector2(cos(angle) * dist, sin(angle) * dist)
 
+		if not Landscape.can_place(candidate):
+			continue
 		if _is_too_close_to_list(candidate, _occupied_positions, Config.WORLD_IRON_MIN_SPACING):
 			continue
 
@@ -466,6 +474,8 @@ func _create_day_animal(level: int, node_name: String, pos_xz: Vector2, seed_val
 	var animal: DayAnimalScript = DayAnimalScript.new()
 	animal.name = node_name
 	animal.position = Vector3(pos_xz.x, Landscape.altitude(pos_xz.x, pos_xz.y) + 0.05, pos_xz.y)
+	if node_name.begins_with("Wild_"):
+		animal.habitat = pos_xz
 	animal.configure(level, seed_val)
 	return animal
 
@@ -744,7 +754,12 @@ func _on_forest_time(day: int, hour: float, phase: String) -> void:
 
 
 func populate_outer_forest() -> void:
-	# 新开局和旧存档只补新增面积对应的数量，不还原已采空的内圈。
+	# 新开局按外圈配额布置，内圈保留独立的首日资源。
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Config.WORLD_LAYOUT_SEED + 701
+	for ore: Vector2 in Landscape.Sites.ORES:
+		_regen_serial += 1
+		_iron_ores_root.add_child(_create_gatherable_iron_ore(_regen_serial, Vector3(ore.x, 0, ore.y), rng))
 	_replenish(0, 0, 1.0, true)
 	_spawned_tree_count = _trees_root.get_child_count()
 	_spawned_rock_count = _rocks_root.get_child_count()
@@ -760,25 +775,20 @@ func _replenish(day: int, hour: int, ratio: float, outer_only := false) -> void:
 	if player != null:
 		player_xz = Vector2(player.position.x, player.position.z)
 	var rabbits := 0
+	var wild := [0, 0]
 	var animals := get_day_animals()
 	for animal: DayAnimalScript in animals:
-		if animal.animal_level == 1:
+		if animal.habitat != Vector2.ZERO:
+			wild[animal.animal_level - 1] += 1
+		elif animal.animal_level == 1:
 			rabbits += 1
 	var missing := [
 		Config.WORLD_TREE_COUNT - _count_active_gatherables(_trees_root),
 		Config.WORLD_ROCK_COUNT - _count_active_gatherables(_rocks_root),
 		Config.WORLD_IRON_ORE_COUNT - _count_active_gatherables(_iron_ores_root),
 		Config.WORLD_RABBIT_COUNT - rabbits,
-		Config.WORLD_CHICKEN_COUNT - (animals.size() - rabbits),
+		Config.WORLD_CHICKEN_COUNT - (animals.size() - rabbits - wild[0] - wild[1]),
 	]
-	if outer_only:
-		missing = [
-			Config.WORLD_TREE_COUNT - Config.NEAR_WORLD_TREE_COUNT,
-			Config.WORLD_ROCK_COUNT - Config.NEAR_WORLD_ROCK_COUNT,
-			Config.WORLD_IRON_ORE_COUNT - Config.NEAR_WORLD_IRON_ORE_COUNT,
-			Config.WORLD_RABBIT_COUNT - Config.NEAR_WORLD_RABBIT_COUNT,
-			Config.WORLD_CHICKEN_COUNT - Config.NEAR_WORLD_CHICKEN_COUNT,
-		]
 	var spacing := [Config.WORLD_TREE_MIN_SPACING, Config.WORLD_ROCK_MIN_SPACING,
 		Config.WORLD_IRON_MIN_SPACING, 2.4, 2.4]
 	var min_radius := [Config.WORLD_TREE_MIN_DIST, Config.WORLD_ROCK_MIN_DIST,
@@ -787,7 +797,7 @@ func _replenish(day: int, hour: int, ratio: float, outer_only := false) -> void:
 	for kind in missing.size():
 		for i in ceili(missing[kind] * ratio):
 			var spot := _find_regen_position(rng, min_radius[kind], occupied, spacing[kind],
-				player_xz, outer_only, kind >= 3)
+				player_xz, outer_only, kind, _belt(kind, i, outer_only, rng))
 			if spot == Vector2.ZERO:
 				continue
 			occupied.append(spot)
@@ -801,6 +811,18 @@ func _replenish(day: int, hour: int, ratio: float, outer_only := false) -> void:
 					var prefix := "WhiteRabbit" if kind == 3 else "Chicken"
 					_animals_root.add_child(_create_day_animal(kind - 2, "%s_%03d" % [prefix, _regen_serial], spot, rng.randi()))
 			added += 1
+	for i in 2:
+		for j in ceili((4 - wild[i]) * ratio):
+			var center := Vector2(0, -241) if i == 0 else Vector2(156, 228)
+			for attempt in 60:
+				var spot := center + Vector2(rng.randf_range(-37, 37), rng.randf_range(-15, 15))
+				if not Landscape.can_place(spot) or spot.distance_to(player_xz) < 8 or _is_too_close_to_list(spot, occupied, 3):
+					continue
+				occupied.append(spot)
+				_regen_serial += 1
+				_animals_root.add_child(_create_day_animal(i + 1, "Wild_%d" % _regen_serial, spot, rng.randi()))
+				added += 1
+				break
 	if added > 0 and not outer_only:
 		EventBus.toast_requested.emit("林间资源与小动物已补充（+%d 处）" % added, "info")
 
@@ -827,20 +849,48 @@ func _count_active_gatherables(root_node: Node3D) -> int:
 	return count
 
 
+# 初次布置保留中圈配额，后续补给也有机会落在每个距离带。
+func _belt(kind: int, index: int, initial: bool, rng: RandomNumberGenerator) -> int:
+	if kind >= 3:
+		return 0
+	if initial:
+		if index < [360, 100, 60][kind]:
+			return 1
+		return 2 if index < [650, 240, 140][kind] else 0
+	var roll := rng.randf()
+	return 0 if roll < 0.45 else (1 if roll < 0.78 else 2)
+
+
 func _find_regen_position(rng: RandomNumberGenerator, min_dist: float, occupied: Array[Vector2],
-		spacing: float, player: Vector2, outer_only: bool, animal: bool) -> Vector2:
-	var limit := Config.FOREST_LIMIT - 4.0
+		spacing: float, player: Vector2, outer_only: bool, kind: int, belt: int) -> Vector2:
+	var animal := kind >= 3
+	var distant := belt > 0
+	var limit := Config.FOREST_LIMIT - 4.0 if belt == 2 else 314.0
 	for attempt in 100:
 		# 给近郊保留补给机会，避免扩图后几天内屋旁资源被采空。
-		var radius := 31.0 if not outer_only and rng.randf() < 0.25 else limit
+		var radius := limit if distant else 186.0
+		if not distant and not outer_only and rng.randf() < 0.25:
+			radius = 31.0
+		elif animal and rng.randf() < 0.5:
+			radius = 74.0
 		var cand := Vector2(rng.randf_range(-radius, radius), rng.randf_range(-radius, radius))
+		if distant:
+			if belt == 2 and maxf(absf(cand.x), absf(cand.y)) < 320:
+				continue
+			var zone := Landscape.Regions.region(cand)
+			if zone == Landscape.Regions.HOME:
+				continue
+			if kind == 0 and (zone == Landscape.Regions.SAND or (zone != Landscape.Regions.WOODS and rng.randf() > 0.10)):
+				continue
+			if kind == 2 and zone != Landscape.Regions.SNOW and zone != Landscape.Regions.SAND:
+				continue
 		if cand.length() < min_dist or cand.distance_squared_to(player) < 64.0:
 			continue
 		if outer_only and cand.length() < 37.0:
 			continue
 		if animal and cand.length() > Config.ANIMAL_MAX_DIST_FROM_CENTER:
 			continue
-		if cand.y < -2.0 and cand.y > -12.0 and absf(cand.x) < 2.6:
+		if not Landscape.can_place(cand):
 			continue
 		if not _is_too_close_to_list(cand, occupied, spacing):
 			return cand

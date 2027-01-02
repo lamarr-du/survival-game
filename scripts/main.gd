@@ -17,9 +17,13 @@ const HudBuilderScript = preload("res://scripts/ui/hud_builder.gd")
 
 const PauseMenu = preload("res://scripts/ui/pause_menu.gd")
 const RunSave = preload("res://scripts/core/run_save.gd")
-var save_prefix := "user://region_9527_"
+# 独立槽位保留原林地存档；画质与全屏设置继续沿用。
+const WORLD_PREFIX := "user://region_9527_wilds_"
+var save_prefix := WORLD_PREFIX
+var display_path := "user://region_9527_display.cfg"
 var _save_elapsed := 0.0
 var _fallback := false
+var expedition := preload("res://scripts/world/expedition.gd").new()
 var world_builder: WorldBuilderScript
 var day_night_cycle: DayNightCycleScript
 var shelter_manager: Node3D
@@ -79,6 +83,8 @@ func _ready() -> void:
 
 	# 同步首帧昼夜时钟、庇护所状态、安全区、生理数值、背包、手持装备与 9527 号区域频道
 	add_child(Feedback.new())
+	add_child(expedition)
+	expedition.setup(self)
 	if not data.is_empty():
 		RunSave.restore(self, data)
 	day_night_cycle.sync_initial_state()
@@ -103,6 +109,8 @@ func _start_session() -> Dictionary:
 		var pending: Dictionary = tree.get_meta("next_run")
 		tree.remove_meta("next_run")
 		save_prefix = pending.prefix
+		if save_prefix != WORLD_PREFIX:
+			display_path = save_prefix + "display.cfg"
 		_fallback = pending.fallback
 		return pending.data
 	if tree.current_scene != self:

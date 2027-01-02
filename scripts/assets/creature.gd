@@ -18,13 +18,16 @@ var attack := 0.0
 var prefix: String
 var coat: Color
 
-func build(species: String, stage: int, phase: float) -> void:
+func build(species: String, stage: int, phase: float, wild := false) -> void:
 	kind = species
 	level = stage
 	prefix = "%s_%d_" % [species, stage]
 	clock = phase
 	stride = phase
 	coat = P.RABBIT if kind == "rabbit" else (P.CHICK if kind == "chick" else P.COAT[stage - 1])
+	if wild:
+		prefix += "wild_"
+		coat = Color("a2c5df") if kind == "rabbit" else Color("c87841")
 	match kind:
 		"dog":
 			_dog()
