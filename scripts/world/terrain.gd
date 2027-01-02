@@ -16,6 +16,11 @@ const VALLEY := [
 	Vector2(43, -121), Vector2(29, -131), Vector2(13, -134),
 	Vector2(8, -131), Vector2(18, -123), Vector2(17, -120), SADDLE,
 ]
+const NORTH_LINK := [Vector2(13, -134), Vector2(7, -156), Vector2(5.4, -184), Vector2(2.7, -188), Vector2(0, -192)]
+const WEST_LINK := [Vector2(-83, 0), Vector2(-132, 3), Vector2(-184, -3.9), Vector2(-188, -2.0), Vector2(-192, 0)]
+const EAST_LINK := [Vector2(10, -30), Vector2(28, -16), Vector2(48, -2), Vector2(96, 4), Vector2(146, -2), Vector2(184, -3.9), Vector2(188, -2.0), Vector2(192, 0)]
+const SOUTHEAST_LINK := [Vector2(48, -2), Vector2(72, 42), Vector2(96, 88), Vector2(106, 140), Vector2(112.3, 184), Vector2(116.1, 188), Vector2(119.8, 192)]
+const SOUTH_BRIDGE_LINK := [Vector2(-81, 17), Vector2(-50, 17), Vector2(-32, 9), Vector2(-19, -4)]
 
 # 岩柱位置、半径与露出地面的高度。双峰为门前地标，背坡石林标出谷口。
 const CRAGS := [

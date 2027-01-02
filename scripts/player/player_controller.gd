@@ -75,6 +75,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if EventBus.lighting_changed.is_connected(_light_tool):
+		EventBus.lighting_changed.disconnect(_light_tool)
 	if EventBus.equipped_item_changed.is_connected(_on_equipped_item_changed):
 		EventBus.equipped_item_changed.disconnect(_on_equipped_item_changed)
 	if EventBus.ui_modal_toggled.is_connected(_on_ui_modal_toggled):
@@ -347,7 +349,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _is_modal_open:
 		return
 
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_V:
+	if event.is_action_pressed("sew_coat") and not event.is_echo():
 		_survival_stats.sew_coat(_is_player_indoors())
 		get_viewport().set_input_as_handled()
 		return
@@ -428,8 +430,9 @@ func _process(delta: float) -> void:
 		_repair_warn_cooldown = maxf(0.0, _repair_warn_cooldown - delta)
 
 	if _hud != null and _shelter_manager != null:
-		var travel := _survival_stats.travel_text(Vector2(position.x, position.z), _day_night_cycle.current_phase == "day", camp_warmth)
-		_hud.update_home_direction(to_local(_shelter_manager.global_position), travel + trail_hint, _survival_stats.stamina)
+		var is_day: bool = _day_night_cycle == null or _day_night_cycle.current_phase == "day"
+		var travel := _survival_stats.travel_text(Vector2(position.x, position.z), is_day, camp_warmth)
+		_hud.update_home_direction(to_local(_shelter_manager.global_position), travel + _river_crossing_hint() + trail_hint, _survival_stats.stamina)
 	_update_camera_shake(delta)
 	_update_hand_walk_bob(delta)
 	_update_torch_flicker(delta)
@@ -439,6 +442,23 @@ func _process(delta: float) -> void:
 			_skip_hold_swing_until_release = false
 		elif not _skip_hold_swing_until_release and _swing_cooldown_timer <= 0.0:
 			try_primary_action()
+
+
+func _river_crossing_hint() -> String:
+	if position.x >= Landscape.River.X - 4.0 or position.z <= -66.0 or position.z >= 72.0:
+		return ""
+	var south_open := false
+	var parent := get_parent()
+	if parent != null and "expedition" in parent and parent.expedition != null:
+		south_open = bool(parent.expedition.progress.get("bridge", false))
+	var best_name := "木桥"
+	var best_dist := absf(position.z)
+	if absf(position.z - Landscape.River.FORD) < best_dist:
+		best_dist = absf(position.z - Landscape.River.FORD)
+		best_name = "北浅滩"
+	if south_open and absf(position.z - 17.0) < best_dist:
+		best_name = "南桥"
+	return "\n渡河  ·  最近走%s" % best_name
 
 
 func restore_pose(pos: Vector3, yaw: float, pitch: float, motion: Vector3) -> void:
@@ -513,8 +533,11 @@ func _physics_process(delta: float) -> void:
 
 	var wet := Landscape.River.wading(position)
 	var zone := Landscape.Regions.region(Vector2(position.x, position.z))
-	var sprint := not wet and not wish_dir.is_zero_approx() and Input.is_key_pressed(KEY_SHIFT)
-	wish_dir *= _survival_stats.advance_travel(delta, Landscape.Regions.HOME if camp_warmth else zone, _day_night_cycle.current_phase == "day", sprint)
+	var sprint := not wet and not wish_dir.is_zero_approx() and Input.is_action_pressed("sprint")
+	var clock_paused: bool = _day_night_cycle != null and bool(_day_night_cycle.is_paused)
+	if not _is_modal_open and not clock_paused:
+		var is_day: bool = _day_night_cycle == null or _day_night_cycle.current_phase == "day"
+		wish_dir *= _survival_stats.advance_travel(delta, Landscape.Regions.HOME if camp_warmth else zone, is_day, sprint)
 	if wet != _wading:
 		_wading = wet
 		if wet:

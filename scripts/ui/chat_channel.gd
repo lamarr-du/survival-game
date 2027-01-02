@@ -122,11 +122,13 @@ func _on_day_started(new_day: int) -> void:
 				{"sender": "健身教练阿凯", "content": "昨晚保护罩外全是红眼睛太吓人了……刚把木屋升成【Lv1 普通的小木屋】，解锁了基础工作台，造了石斧和木矛顺手多了！", "type": "player", "delay": 0.0},
 				{"sender": "大学生小林", "content": "木矛射程好长，白天追小白兔和小鸡省力不少，就是生肉还不能直接烤，不知道几级解锁火堆。", "type": "player", "delay": 2.4},
 			])
+			_trigger_mid_ring_hint(4.8)
 		3:
 			_set_alive_survivors(886)
 			_run_script_once("day3_morning", [
 				{"sender": "外卖员大强", "content": "第 3 天了，存活掉到 886 了……昨晚有几个老哥天黑了还在外面砍树没跑回来。", "type": "player", "delay": 0.0},
 			])
+			_trigger_outer_post_hint(2.8)
 		4:
 			# 若由 Day 3 正常跨入 Day 4，先落到 835，紧接着 shield_expired 骤降至 618
 			if alive_survivors > 835:
@@ -293,14 +295,32 @@ func field_note(site: String, hint: String) -> void:
 	_push_message_now(site, hint, "system")
 
 
+func notify_exploration_distance(dist: float) -> void:
+	if dist >= 85.0:
+		_trigger_mid_ring_hint(0.4)
+	if dist >= 165.0:
+		_trigger_outer_post_hint(0.4)
+
+
+func _trigger_mid_ring_hint(base_delay: float) -> void:
+	_run_script_once("explore_mid_ring", [
+		{"sender": "户外博主阿杰", "content": "木屋西边过木桥，顺着湖西岸能找着猎人小屋；双峰东侧那座木瞭望塔也能爬，靠近木梯按 E 就行。", "type": "player", "delay": base_delay},
+		{"sender": "服装店小周", "content": "往北翻过山脊风一下子变冷了！攒够两张毛皮记得回屋工作台（或按 V）做件保暖衣，往东南旱谷沙丘走的话多带两瓶水。", "type": "player", "delay": base_delay + 2.6},
+	])
+
+
+func _trigger_outer_post_hint(base_delay: float) -> void:
+	_run_script_once("explore_outer_posts", [
+		{"sender": "货运老赵", "content": "泉眼两旁停着旧驿车！走到北方雪岭或东南赤砂的帐篷驿站后，带 6 木材、2 铁矿就能修通车道。普通夜花 3 木材能在驿站生火过夜，不过出远门前一定检查好木屋防御和耐久！", "type": "player", "delay": base_delay},
+	])
+
+
 func _trigger_day1_opening_script() -> void:
 	_run_script_once("day1_opening", [
 		{"sender": "系统", "content": "【区域通告】欢迎进入 %s 号迷雾荒原区域，当前存活 %d/%d。前 3 天庇护所享有新手保护罩，出门沿小径走 7 米，右侧蓝色水滴标记处按 E 装水。" % [Config.REGION_CODE, alive_survivors, total_survivors], "type": "system", "delay": 0.0},
 		{"sender": "程序员小陈", "content": "卧槽我刚还在工位改需求，一睁眼怎么出现在一间透风破木屋里了？！", "type": "player", "delay": 1.4},
-		{"sender": "车夫", "content": "泉眼两旁是驿车。先到北方雪岭或东南赤砂的帐篷修车道，带 6 木材、2 铁矿。普通夜再带 3 木材生火，过夜别忘了家里会挨咬。", "type": "player", "delay": 15.0},
-		{"sender": "裁缝", "content": "按住 Shift 能跑。北边雪岭有雪兔，去之前回屋按 V 用两张毛皮做保暖衣。往东南沙丘走记得多带水。", "type": "player", "delay": 12.0},
-		{"sender": "巡山员", "content": "木屋西边过木桥，沿湖西岸找猎人小屋。双峰东侧那座塔还能爬，木梯前按 E。", "type": "player", "delay": 9.0},
 		{"sender": "修车老周", "content": "都别慌！先拿手里那把生锈手斧砍树采石攒基础物资，白天的小白兔和小鸡能追打弄点肉，上午十点、下午两点林子里还会补一批，记得天黑前回屋！", "type": "player", "delay": 3.0},
+		{"sender": "户外博主阿杰", "content": "我顺着门前小路往北看，树梢上露出半截木瞭望塔，西边还听见流水声！按住 Shift 能跑快点，大家趁天亮四处探探。", "type": "player", "delay": 7.5},
 	])
 
 
