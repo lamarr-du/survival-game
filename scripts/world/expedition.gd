@@ -7,7 +7,7 @@ const Flame = preload("res://scripts/assets/flame.gd")
 const Sites = Land.Sites
 const R = Land.Regions
 const NAMES := ["雪岭驿站", "赤砂驿站"]
-const FARE_TIME := 12.0
+const FARE_TIME := Land.Config.CART_FARE_TIME_SEC
 var progress := {"bridge": false, "routes": [false, false], "fires": [0, 0]}
 var game: Node
 var clock: Node
@@ -32,6 +32,15 @@ func setup(session: Node) -> void:
 	EventBus.day_started.connect(_dawn)
 	EventBus.phase_changed.connect(_warning)
 	EventBus.shelter_damaged.connect(_under_attack)
+
+
+func _exit_tree() -> void:
+	if EventBus.day_started.is_connected(_dawn):
+		EventBus.day_started.disconnect(_dawn)
+	if EventBus.phase_changed.is_connected(_warning):
+		EventBus.phase_changed.disconnect(_warning)
+	if EventBus.shelter_damaged.is_connected(_under_attack):
+		EventBus.shelter_damaged.disconnect(_under_attack)
 
 
 func _base(p: Vector2) -> StaticBody3D:
@@ -137,7 +146,7 @@ func restore(data: Dictionary) -> void:
 
 
 func _repair(_player: Node) -> bool:
-	if not progress.bridge and game.survival_stats.consume_items({"wood": 6}):
+	if not progress.bridge and game.survival_stats.consume_items(Land.Config.SOUTH_BRIDGE_REPAIR_COST):
 		progress.bridge = true
 		restore(progress)
 		EventBus.toast_requested.emit("南桥通了，沿南岸回屋更快", "success")
@@ -150,17 +159,50 @@ func _tide() -> bool:
 	return Land.Config.is_beast_tide_day(clock.current_day, clock.is_endless_mode)
 
 
+## 估算当前夜晚玩家在远野过夜（无人值守）时原庇护所整晚预计承受的总耐久损失
+func estimate_overnight_shelter_loss() -> int:
+	if _tide():
+		return 9999
+	if clock.current_day <= Land.Config.SHIELD_DURATION_DAYS:
+		return 0
+	var cabin: Node = game.shelter_manager
+	var def: int = int(cabin.defense)
+	var mult: float = Land.Config.get_endless_stat_multiplier(clock.current_day) if clock.is_endless_mode else 1.0
+	var pup_dmg := maxi(0, int(roundf(10.0 * mult)) - def)
+	var adult_dmg := maxi(0, int(roundf(18.0 * mult)) - def) if clock.current_day >= 5 else 0
+	var pup_count := 4 if clock.current_day == 4 else 3
+	return pup_count * pup_dmg * 52 + adult_dmg * 60
+
+
+func _emit_overnight_risk_toast(just_lit: bool) -> void:
+	var loss := estimate_overnight_shelter_loss()
+	var hp: int = int(game.shelter_manager.current_durability)
+	var prefix := "营火已点燃 · " if just_lit else "半径 7 米内可取暖 · "
+	if hp <= loss + Land.Config.REMOTE_OVERNIGHT_SAFETY_MARGIN:
+		EventBus.toast_requested.emit(
+			"%s警报：木屋当前耐久 %d（预计夜损约 %d），强行过夜极易失守，请趁入夜前搭车回屋！" % [prefix, hp, loss],
+			"danger"
+		)
+	elif loss > 0:
+		EventBus.toast_requested.emit(
+			"%s木屋今晚预计受损约 %d（当前耐久 %d），天亮后请及时回屋修补" % [prefix, loss, hp],
+			"warn"
+		)
+	else:
+		EventBus.toast_requested.emit("%s守到天亮有补给，当前屋防可稳妥守夜" % prefix, "info")
+
+
 func _light(_player: Node, i: int) -> bool:
 	if _tide():
 		EventBus.toast_requested.emit("兽潮会扑灭营火，今天须回屋守夜", "danger")
 	elif flames[i].visible:
-		EventBus.toast_requested.emit("半径 7 米内可取暖，守到天亮有补给", "info")
+		_emit_overnight_risk_toast(false)
 	elif clock.current_phase == "night":
 		EventBus.toast_requested.emit("夜雾太浓，须在入夜前生火", "warn")
-	elif game.survival_stats.consume_items({"wood": 3}):
+	elif game.survival_stats.consume_items(Land.Config.OUTPOST_FIRE_COST):
 		progress.fires[i] = clock.current_day
 		restore(progress)
-		EventBus.toast_requested.emit("营火可维持至清晨 · 留在 7 米内，木屋仍会受袭", "info")
+		_emit_overnight_risk_toast(true)
 	else:
 		EventBus.toast_requested.emit("生火需要 3 木材", "info")
 	return true
@@ -171,7 +213,7 @@ func _ride(player: Node3D, i: int, home: bool) -> bool:
 	if not progress.routes[i]:
 		if home:
 			EventBus.toast_requested.emit(["向北翻过雪岭，约 400 米", "东南沿沙丘小径，约 480 米"][i] + "。到驿站修车道。", "info")
-		elif stats.consume_items({"wood": 6, "iron_ore": 2}):
+		elif stats.consume_items(Land.Config.CART_ROUTE_REPAIR_COST):
 			progress.routes[i] = true
 			restore(progress)
 			EventBus.toast_requested.emit("车道已修通 · 两端按 E 搭车", "success")
@@ -192,7 +234,7 @@ func _ride(player: Node3D, i: int, home: bool) -> bool:
 
 
 func _near(i: int) -> bool:
-	return game.player.position.distance_to(flames[i].global_position) <= 7.0
+	return game.player.position.distance_to(flames[i].global_position) <= Land.Config.OUTPOST_FIRE_RADIUS
 
 
 func _dawn(day: int) -> void:
@@ -204,15 +246,26 @@ func _dawn(day: int) -> void:
 
 
 func _under_attack(_attack: int, damage: int, hp: int, _maximum: int, _blocked: bool) -> void:
-	if not _home_warning and damage > 0 and game.player.position.length() > 100:
+	if not _home_warning and damage > 0 and game.player.position.length() > Land.Config.REMOTE_CAMP_DIST:
 		_home_warning = true
 		EventBus.toast_requested.emit("留守警报 · 木屋受损，剩余耐久 %d" % hp, "danger")
 
 
 func _warning(_day: int, phase: String) -> void:
 	_home_warning = false
-	if phase == "dusk" and game.player.position.length() > 100:
-		EventBus.toast_requested.emit("兽潮将至，立即乘车回防！" if _tide() else "夜雾将至 · 生火或搭车回屋，木屋仍会受袭", "warn")
+	if phase == "dusk" and game.player.position.length() > Land.Config.REMOTE_CAMP_DIST:
+		if _tide():
+			EventBus.toast_requested.emit("兽潮将至，立即乘车回防！", "danger")
+		else:
+			var loss := estimate_overnight_shelter_loss()
+			var hp: int = int(game.shelter_manager.current_durability)
+			if hp <= loss + Land.Config.REMOTE_OVERNIGHT_SAFETY_MARGIN:
+				EventBus.toast_requested.emit(
+					"夜雾将至 · 木屋当前耐久 %d（预计夜损约 %d）不足以无人守夜，请尽快搭车回屋！" % [hp, loss],
+					"danger"
+				)
+			else:
+				EventBus.toast_requested.emit("夜雾将至 · 生火或搭车回屋，木屋仍会受袭", "warn")
 
 
 func _physics_process(delta: float) -> void:
@@ -221,10 +274,13 @@ func _physics_process(delta: float) -> void:
 		return
 	player.camp_warmth = false
 	player.trail_hint = ""
-	if player.position.length() < 100:
+	var p := Vector2(player.position.x, player.position.z)
+	var dist_home := p.length()
+	if game.chat_channel != null and game.chat_channel.has_method("notify_exploration_distance"):
+		game.chat_channel.notify_exploration_distance(dist_home)
+	if dist_home < Land.Config.REMOTE_CAMP_DIST:
 		_warned = false
 		return
-	var p := Vector2(player.position.x, player.position.z)
 	var i := 0 if p.y < 0 else 1
 	player.camp_warmth = flames[i].visible and _near(i)
 	if _tide():
@@ -239,6 +295,6 @@ func _physics_process(delta: float) -> void:
 		if not _warned:
 			EventBus.toast_requested.emit("夜雾侵袭 · 到营火旁或回屋！", "danger")
 			_warned = true
-		game.survival_stats.apply_damage(1.1 * delta)
+		game.survival_stats.apply_damage(Land.Config.NIGHT_FOG_DAMAGE_PER_SEC * delta)
 	else:
 		_warned = false

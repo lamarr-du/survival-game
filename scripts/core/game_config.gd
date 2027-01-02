@@ -41,6 +41,27 @@ const DAWN_REGEN_RATIO := 0.65
 const DAY_REGEN_RATIO := 0.30
 const NIGHT_PACK_INTERVAL := 16.0
 
+# --- 远征移动、气候环境与离家守备平衡参数 ---
+const SPRINT_SPEED_MULTIPLIER: float = 1.55
+const STAMINA_DRAIN_PER_SEC: float = 10.0
+const STAMINA_RECOVER_PER_SEC: float = 6.0
+const SPRINT_RECOVER_THRESHOLD: float = 35.0
+const SNOW_COLD_GAIN_PER_SEC: float = 2.0
+const WARM_COLD_RECOVER_PER_SEC: float = 6.0
+const HYPOTHERMIA_HP_LOSS_PER_SEC: float = 0.8
+const SAND_THIRST_EXTRA_WALK: float = 0.39
+const SAND_THIRST_EXTRA_SPRINT: float = 0.68
+const WARM_COAT_COST: Dictionary = {"fur": 2}
+const SOUTH_BRIDGE_REPAIR_COST: Dictionary = {"wood": 6}
+const CART_ROUTE_REPAIR_COST: Dictionary = {"wood": 6, "iron_ore": 2}
+const OUTPOST_FIRE_COST: Dictionary = {"wood": 3}
+const OUTPOST_FIRE_RADIUS: float = 7.0
+const CART_FARE_TIME_SEC: float = 12.0
+const REMOTE_CAMP_DIST: float = 100.0
+const NIGHT_FOG_DAMAGE_PER_SEC: float = 1.1
+const REMOTE_ASSAULT_COOLDOWN_MULT: float = 1.6
+const REMOTE_OVERNIGHT_SAFETY_MARGIN: int = 30
+
 # --- Slice 4 屋内修补与火把击退配置 ---
 const SHELTER_REPAIR_HOLD_DURATION: float = 0.5
 const SHELTER_REPAIR_WOOD_COST: int = 1
