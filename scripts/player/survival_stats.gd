@@ -87,6 +87,10 @@ func _reset_initial_state() -> void:
 	monsters_killed = 0
 	bosses_killed = 0
 	total_wood_gathered = 0
+	stamina = 100.0
+	exhausted = false
+	cold = 0.0
+	coat = false
 	_is_game_over = false
 	_is_victory_paused = false
 
@@ -467,34 +471,38 @@ func get_thirst() -> float:
 	return thirst
 
 
-func sew_coat(indoors: bool) -> void:
+func sew_coat(indoors: bool) -> bool:
 	if coat:
 		EventBus.toast_requested.emit("已穿保暖衣", "info")
-	elif not indoors or not consume_items({"fur": 2}):
+		return false
+	if not indoors or not consume_items(Config.WARM_COAT_COST):
 		EventBus.toast_requested.emit("回木屋按 V 缝制保暖衣 · 需要毛皮 ×2", "info")
-	else:
-		coat = true
-		EventBus.toast_requested.emit("已穿保暖衣 · 雪岭不再失温", "success")
+		return false
+	coat = true
+	_emit_inventory()
+	EventBus.toast_requested.emit("已穿保暖衣 · 雪岭不再失温", "success")
+	return true
 
 
 func advance_travel(delta: float, zone: String, daylight: bool, sprint: bool) -> float:
-	if exhausted and stamina >= 35:
+	if not decay_enabled or _is_game_over or _is_victory_paused:
+		return 1.0
+	if exhausted and stamina >= Config.SPRINT_RECOVER_THRESHOLD:
 		exhausted = false
 	var running := sprint and not exhausted and stamina > 0.0
-	stamina = clampf(stamina + delta * (-10.0 if running else 6.0), 0, 100)
+	stamina = clampf(stamina + delta * (-Config.STAMINA_DRAIN_PER_SEC if running else Config.STAMINA_RECOVER_PER_SEC), 0, 100)
 	if stamina <= 0:
 		exhausted = true
-	if decay_enabled and not _is_game_over and not _is_victory_paused:
-		var freezing := zone == Regions.SNOW and not coat and equipped_tool_id != "torch"
-		var before := cold
-		cold = clampf(cold + delta * (2.0 if freezing else -6.0), 0, 100)
-		if before < 75 and cold >= 75:
-			EventBus.toast_requested.emit("快冻僵了！换火把或往南撤离雪岭", "danger")
-		if cold >= 100:
-			apply_damage(0.8 * delta)
-		if zone == Regions.SAND and daylight:
-			thirst = maxf(0, thirst - (0.68 if running else 0.39) * delta)
-	return 1.55 if running else 1.0
+	var freezing := zone == Regions.SNOW and not coat and equipped_tool_id != "torch"
+	var before := cold
+	cold = clampf(cold + delta * (Config.SNOW_COLD_GAIN_PER_SEC if freezing else -Config.WARM_COLD_RECOVER_PER_SEC), 0, 100)
+	if before < 75 and cold >= 75:
+		EventBus.toast_requested.emit("快冻僵了！换火把或往南撤离雪岭", "danger")
+	if cold >= 100:
+		apply_damage(Config.HYPOTHERMIA_HP_LOSS_PER_SEC * delta)
+	if zone == Regions.SAND and daylight:
+		thirst = maxf(0, thirst - (Config.SAND_THIRST_EXTRA_SPRINT if running else Config.SAND_THIRST_EXTRA_WALK) * delta)
+	return Config.SPRINT_SPEED_MULTIPLIER if running else 1.0
 
 
 func travel_text(p: Vector2, daylight: bool, warm := false) -> String:

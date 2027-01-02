@@ -47,6 +47,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if EventBus.lighting_changed.is_connected(_light_level):
+		EventBus.lighting_changed.disconnect(_light_level)
 	if EventBus.game_over_triggered.is_connected(_on_game_over_triggered):
 		EventBus.game_over_triggered.disconnect(_on_game_over_triggered)
 
